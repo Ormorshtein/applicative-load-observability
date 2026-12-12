@@ -39,9 +39,13 @@ def build_msearch_records(raw: RawFields) -> list[dict[str, Any]]:
 
         body_str = json.dumps(body, ensure_ascii=False) if body else ""
         sub_raw = RawFields(
-            method=raw.method, path=raw.path, headers=raw.headers,
-            request_body=body, request_body_raw=body_str,
-            response_body=sub_resp, client_host=raw.client_host,
+            method=raw.method,
+            path=raw.path,
+            headers=raw.headers,
+            request_body=body,
+            request_body_raw=body_str,
+            response_body=sub_resp,
+            client_host=raw.client_host,
             response_status=raw.response_status,
             gateway_took_ms=raw.gateway_took_ms,
             request_size_bytes=raw.request_size_bytes,
@@ -50,8 +54,14 @@ def build_msearch_records(raw: RawFields) -> list[dict[str, Any]]:
         )
 
         stress = compute_stress(
-            "_msearch", sub_raw, es_took_ms, hits, hits_lower_bound,
-            shards_total, docs_affected=0, bulk_doc_count=0,
+            "_msearch",
+            sub_raw,
+            es_took_ms,
+            hits,
+            hits_lower_bound,
+            shards_total,
+            docs_affected=0,
+            bulk_doc_count=0,
         )
 
         record = assemble_record(

@@ -59,10 +59,13 @@ def scrub_bulk_template(raw_body: str) -> tuple[str, str]:
     target_str = ",".join(sorted_targets)
     if not actions:
         return "", target_str
-    template = json.dumps({
-        "actions": sorted(actions),
-        "target": sorted_targets,
-    }, sort_keys=True)
+    template = json.dumps(
+        {
+            "actions": sorted(actions),
+            "target": sorted_targets,
+        },
+        sort_keys=True,
+    )
     return template, target_str
 
 

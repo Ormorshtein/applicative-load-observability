@@ -57,6 +57,34 @@ spec:
             {{- end }}
             - name: CLICKHOUSE_INSECURE
               value: {{ include "alo.clickhouseInsecure" . | quote }}
+            - name: KAFKA_BROKERS
+              value: {{ .Values.kafka.brokers | quote }}
+            - name: KAFKA_EVENTS_TOPIC
+              value: {{ .Values.kafka.eventsTopic | quote }}
+            - name: KAFKA_RESULTS_TOPIC
+              value: {{ .Values.kafka.resultsTopic | quote }}
+            - name: KAFKA_GROUP_ID
+              value: {{ .Values.kafka.groupId | quote }}
+            - name: KAFKA_SECURITY_PROTOCOL
+              value: {{ .Values.kafka.securityProtocol | quote }}
+            - name: KAFKA_SASL_MECHANISM
+              value: {{ .Values.kafka.saslMechanism | quote }}
+            {{- if eq (include "alo.kafkaAuthEnabled" .) "true" }}
+            - name: KAFKA_SASL_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "alo.kafkaAuthSecretName" . }}
+                  key: username
+            - name: KAFKA_SASL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "alo.kafkaAuthSecretName" . }}
+                  key: password
+            {{- end }}
+            {{- if eq (include "alo.kafkaCaEnabled" .) "true" }}
+            - name: KAFKA_SSL_CA_LOCATION
+              value: /etc/ssl/kafka/ca.crt
+            {{- end }}
             - name: BASELINE_CACHE_TTL
               value: {{ .Values.analyzer.dynamicBaselines.cacheTTL | quote }}
             - name: BASELINE_QUERY_WINDOW
@@ -109,6 +137,16 @@ spec:
             - name: ch-ca
               mountPath: /etc/ssl/ch
               readOnly: true
+            {{- if eq (include "alo.kafkaCaEnabled" .) "true" }}
+            - name: kafka-ca
+              mountPath: /etc/ssl/kafka
+              readOnly: true
+            {{- end }}
+          {{- else if eq (include "alo.kafkaCaEnabled" .) "true" }}
+          volumeMounts:
+            - name: kafka-ca
+              mountPath: /etc/ssl/kafka
+              readOnly: true
           {{- end }}
           resources:
             {{- toYaml .Values.analyzer.resources | nindent 12 }}
@@ -117,6 +155,22 @@ spec:
         - name: ch-ca
           secret:
             secretName: {{ include "alo.clickhouseCaSecretName" . }}
+        {{- if eq (include "alo.kafkaCaEnabled" .) "true" }}
+        - name: kafka-ca
+          secret:
+            secretName: {{ include "alo.kafkaCaSecretName" . }}
+            items:
+              - key: ca.crt
+                path: ca.crt
+        {{- end }}
+      {{- else if eq (include "alo.kafkaCaEnabled" .) "true" }}
+      volumes:
+        - name: kafka-ca
+          secret:
+            secretName: {{ include "alo.kafkaCaSecretName" . }}
+            items:
+              - key: ca.crt
+                path: ca.crt
       {{- end }}
       {{- include "alo.scheduling" .Values.analyzer | nindent 6 }}
 {{- end }}

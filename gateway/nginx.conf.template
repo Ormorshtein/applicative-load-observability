@@ -1,6 +1,32 @@
-worker_processes auto;
-error_log stderr warn;
+user nobody;
+worker_processes ${WORKER_PROCESSES};
+error_log stderr ${ERROR_LOG_LEVEL};
 pid /tmp/nginx/nginx.pid;
+worker_shutdown_timeout 25s;
+
+env ALO_CAPTURE_MODE;
+env ALO_RESP_HEAD_BYTES;
+env ALO_REQ_KEEP_MAX_BYTES;
+env ALO_INLINE_MAX_BYTES;
+env ALO_STRIP_THREADS;
+env ALO_STRIP_MAX_QUEUE;
+env ALO_INFLIGHT_BUDGET_BYTES;
+env ALO_KAFKA_MAX_MESSAGE_BYTES;
+env ALO_MSEARCH_MAX_WINDOWS;
+env ALO_MSEARCH_WINDOW_BYTES;
+env ALO_SPOOL_DIR;
+env ALO_KAFKA_BROKERS;
+env ALO_KAFKA_TOPIC_EVENTS;
+env ALO_KAFKA_SECURITY_PROTOCOL;
+env ALO_KAFKA_SASL_MECHANISM;
+env ALO_KAFKA_USERNAME;
+env ALO_KAFKA_PASSWORD;
+env ALO_KAFKA_TLS_VERIFY;
+env ES_AUTH_USERNAME;
+env ES_AUTH_PASSWORD;
+env ES_AUTH_API_KEY;
+
+thread_pool alo_strip threads=${ALO_STRIP_THREADS} max_queue=${ALO_STRIP_MAX_QUEUE};
 
 events {
     worker_connections ${WORKER_CONNECTIONS};
@@ -15,23 +41,23 @@ http {
     scgi_temp_path        /tmp/nginx/scgi;
     lua_package_path "/usr/local/openresty/site/lualib/?.lua;/usr/local/openresty/lualib/?.lua;;";
     lua_shared_dict prometheus_metrics 1M;
+    lua_shared_dict alo_state 1M;
+    lua_ssl_trusted_certificate ${ALO_KAFKA_CA_CERT};
+    lua_ssl_verify_depth 3;
     lua_need_request_body on;
     lua_max_pending_timers 65536;
     lua_max_running_timers 4096;
-
-    init_worker_by_lua_block {
-        prometheus = require("prometheus").init("prometheus_metrics")
-        metric_events_total = prometheus:counter(
-            "alo_gateway_events_total",
-            "Total events processed by the gateway")
-        metric_events_dropped = prometheus:counter(
-            "alo_gateway_events_dropped_total",
-            "Events dropped due to pipeline notification failure",
-            {"reason"})
-    }
     client_body_buffer_size ${CLIENT_BODY_BUFFER_SIZE};
     client_max_body_size 0;
     resolver ${DNS_RESOLVER} valid=10s ipv6=off;
+
+    init_by_lua_block {
+        require("alo.init").validate()
+    }
+
+    init_worker_by_lua_block {
+        require("alo.init").worker()
+    }
 
     upstream elasticsearch {
         server ${ELASTICSEARCH_HOST} max_fails=0;
@@ -43,143 +69,65 @@ http {
         listen ${GATEWAY_PORT};
 
         location / {
-            # Detect Content-Encoding on the upstream response before chunks
-            # are accumulated so we can decide whether to base64-encode the
-            # final body. Header check beats magic-byte sniffing — catches
-            # deflate (APM server) and avoids false positives on payloads
-            # whose first two bytes happen to be 0x1f 0x8b.
+            access_by_lua_block {
+                require("alo.upstream_auth").apply()
+                require("alo.capture").access()
+            }
+
             header_filter_by_lua_block {
-                local ce = ngx.header["Content-Encoding"] or ""
-                ngx.ctx.is_gzip_resp = ce:lower():find("gzip", 1, true) ~= nil
+                require("alo.capture").header_filter()
             }
 
-            # Accumulate response chunks for pipeline notification
-            # Tracks true size separately so response_size_bytes is accurate
             body_filter_by_lua_block {
-                local chunk = ngx.arg[1]
-                if chunk and chunk ~= "" then
-                    local ctx = ngx.ctx
-                    ctx.resp_size = (ctx.resp_size or 0) + #chunk
-                    local chunks = ctx.resp_chunks
-                    if not chunks then
-                        chunks = {}
-                        ctx.resp_chunks = chunks
-                    end
-                    chunks[#chunks + 1] = chunk
-                end
-                if ngx.arg[2] then
-                    ngx.ctx.resp_body = table.concat(ngx.ctx.resp_chunks or {})
-                    ngx.ctx.resp_chunks = nil
-                end
+                require("alo.capture").body_filter()
             }
 
-            # Fire-and-forget notification AFTER response is sent to client
             log_by_lua_block {
-                -- Bodies above client_body_buffer_size are spooled to disk
-                -- by nginx; read from the temp file so we never drop the
-                -- request_body for the analyzer.
-                local raw_req = ngx.req.get_body_data()
-                if not raw_req then
-                    local body_file = ngx.req.get_body_file()
-                    if body_file then
-                        local f = io.open(body_file, "rb")
-                        if f then
-                            raw_req = f:read("*a")
-                            f:close()
-                        end
-                    end
-                    raw_req = raw_req or ""
-                end
-                -- If the client sent a compressed request body, base64-encode it
-                -- so cjson can serialise it safely. Covers gzip and deflate
-                -- (APM server). The analyzer detects the "gzip+b64:" prefix.
-                local req_ce = (ngx.req.get_headers()["Content-Encoding"] or ""):lower()
-                if (req_ce:find("gzip", 1, true) or req_ce:find("deflate", 1, true)) and raw_req ~= "" then
-                    raw_req = "gzip+b64:" .. ngx.encode_base64(raw_req)
-                end
-                -- If the upstream sent a gzip-compressed response, base64-encode
-                -- it for the same reason.
-                local resp_body = ngx.ctx.resp_body or ""
-                if ngx.ctx.is_gzip_resp and resp_body ~= "" then
-                    resp_body = "gzip+b64:" .. ngx.encode_base64(resp_body)
-                end
-                ngx.ctx.resp_body = nil
-
-                local ctx = {
-                    method          = ngx.var.request_method,
-                    path            = ngx.var.uri,
-                    headers         = ngx.req.get_headers(),
-                    request_body    = raw_req,
-                    response_body   = resp_body,
-                    response_status = ngx.status,
-                    upstream_response_time = ngx.var.upstream_response_time or "",
-                    content_length  = ngx.var.content_length or "",
-                    response_size_bytes = ngx.ctx.resp_size or 0,
-                    client_host     = ngx.var.remote_addr,
-                    cluster_name    = "${CLUSTER_NAME}",
-                }
-                metric_events_total:inc(1)
-
-                local function notify_logstash(premature, ctx)
-                    if premature then return end
-
-                    local ok, err = pcall(function()
-                        local http  = require("resty.http")
-                        local cjson = require("cjson")
-
-                        local httpc = http.new()
-                        httpc:set_timeout(${LOGSTASH_TIMEOUT_MS})  -- connect+send timeout
-                        local res, err = httpc:request_uri("${LOGSTASH_URL}", {
-                            method  = "POST",
-                            body    = cjson.encode(ctx),
-                            headers = {
-                                ["Content-Type"] = "application/json",
-                            },
-                        })
-                        if not res then
-                            ngx.log(ngx.WARN, "observability: logstash unreachable: ", err)
-                            metric_events_dropped:inc(1, {"logstash_unreachable"})
-                        elseif res.status >= 300 then
-                            ngx.log(ngx.WARN, "observability: logstash returned ", res.status)
-                            metric_events_dropped:inc(1, {"logstash_error_" .. res.status})
-                        end
-                    end)
-
-                    if not ok then
-                        ngx.log(ngx.WARN, "observability: dropped (pcall): ", err)
-                        metric_events_dropped:inc(1, {"pcall_error"})
-                    end
-                end
-
-                local ok, err = ngx.timer.at(0, notify_logstash, ctx)
-                if not ok then
-                    ngx.log(ngx.WARN, "observability: timer failed: ", err)
-                    metric_events_dropped:inc(1, {"timer_failed"})
-                end
+                require("alo.capture").log()
             }
 
-            proxy_pass http://elasticsearch;
+            proxy_pass ${ELASTICSEARCH_SCHEME}://elasticsearch;
             proxy_http_version 1.1;
             proxy_set_header Connection "";
-            proxy_set_header Host $proxy_host;
+            proxy_set_header Host ${ELASTICSEARCH_TLS_NAME};
             proxy_set_header X-Real-IP $remote_addr;
-            proxy_read_timeout 60s;
-            proxy_connect_timeout 10s;
-
+            proxy_ssl_server_name on;
+            proxy_ssl_name ${ELASTICSEARCH_TLS_NAME};
+            proxy_ssl_trusted_certificate ${ELASTICSEARCH_CA_CERT};
+            proxy_ssl_verify_depth 3;
+            proxy_ssl_verify ${ELASTICSEARCH_TLS_VERIFY};
+            proxy_read_timeout ${PROXY_READ_TIMEOUT};
+            proxy_connect_timeout ${PROXY_CONNECT_TIMEOUT};
         }
     }
 
-    # Internal metrics server for Prometheus (port not mapped by default)
+    server {
+        listen 127.0.0.1:9146;
+        access_log off;
+
+        location = /process {
+            limit_except POST {
+                deny all;
+            }
+            content_by_lua_block {
+                require("alo.processor").handle()
+            }
+        }
+    }
+
     server {
         listen 9145;
+
         location /stub_status {
             stub_status;
         }
+
         location /metrics {
             content_by_lua_block {
-                prometheus:collect()
+                require("alo.metrics").prometheus:collect()
             }
         }
+
         location / {
             return 404;
         }

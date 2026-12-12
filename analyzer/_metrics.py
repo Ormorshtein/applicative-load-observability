@@ -1,13 +1,14 @@
-from fastapi import FastAPI
-from prometheus_fastapi_instrumentator import Instrumentator
+"""Prometheus metrics for the ALO v3 analyzer."""
 
+from prometheus_client import Counter
 
-def install_metrics(app: FastAPI) -> None:
-    Instrumentator(
-        should_group_status_codes=True,
-        should_ignore_untemplated=True,
-        should_instrument_requests_inprogress=True,
-        inprogress_name="http_requests_inprogress",
-        inprogress_labels=True,
-        excluded_handlers=["/health", "/metrics"],
-    ).instrument(app).expose(app)
+EVENTS_CONSUMED = Counter(
+    "alo_analyzer_events_consumed_total",
+    "Total Kafka gateway events consumed by the analyzer",
+)
+
+EVENTS_PROCESSED = Counter(
+    "alo_analyzer_events_processed_total",
+    "Total analyzer result records produced by kind",
+    ["kind"],
+)

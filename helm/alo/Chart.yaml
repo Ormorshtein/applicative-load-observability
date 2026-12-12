@@ -2,13 +2,13 @@ apiVersion: v2
 name: alo
 description: Applicative Load Observability — transparent ES proxy with stress-score pipeline
 type: application
-version: 2.1.21
-appVersion: "2.1.21"
+version: 3.0.0
+appVersion: "3.0.0"
 keywords:
   - elasticsearch
   - clickhouse
   - observability
   - load-analysis
-  - logstash
+  - kafka
   - prometheus
   - grafana

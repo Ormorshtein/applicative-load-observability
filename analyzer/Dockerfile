@@ -4,5 +4,6 @@ WORKDIR /app
 COPY pyproject.toml .
 RUN uv pip install --system --no-cache -r pyproject.toml
 COPY analyzer/ ./analyzer/
+COPY clickhouse_setup/ ./clickhouse_setup/
 EXPOSE 8000
-CMD ["uvicorn", "analyzer.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["python", "-m", "analyzer.main"]

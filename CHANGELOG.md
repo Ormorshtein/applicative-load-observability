@@ -4,6 +4,16 @@
 
 ---
 
+## 3.0.0
+
+### Breaking Changes
+- **Logstash removed:** Replaced Logstash with Kafka (`alo-gateway-events` and `alo-analyzer-results` topics) and ClickHouse Kafka engine tables + materialized views.
+- **Analyzer HTTP `/analyze` removed:** Replaced FastAPI/uvicorn with a `confluent-kafka` consumer/producer loop (`analyzer/kafka_loop.py`) plus lightweight `/health` and `/metrics` endpoints.
+- **Gateway body stripping (`schema_version: 2`):** Document content is stripped in the gateway (`gateway/lua/alo/`) before leaving the proxy; raw `Authorization` headers are never forwarded.
+- **Repo cleanup:** Consolidated Grafana dashboards into `helm/alo/files/`, moved `shared/` and `tests/challenges/` into `tools/`, and unified CI into `scripts/ci.sh`.
+
+---
+
 ## 2.1.21
 
 Documentation release — no runtime behaviour changes, except pinning one previously
@@ -479,7 +489,7 @@ existed since 2.0.
 
 ### Cleanup
 
-- **`helm/alo/values.yaml`**: stripped doubly-encoded box-drawing / em-dash mojibake from section-divider and inline comments. Every `# ── Section ──` divider rendered as `# ΓöÇΓöÇ Section ΓöÇΓöÇ` (UTF-8-of-CP850-of-UTF-8); replaced with plain ASCII `# -- ... --`. The earlier d5b9064 BOM-strip commit fixed the file header but not the inline bytes. Functionally a no-op (helm doesn't read comments) — purely a readability fix.
+- **`helm/alo/values.yaml`**: stripped doubly-encoded box-drawing / em-dash mojibake from section-divider and inline comments. Every `# ── Section ──` divider rendered as `# ── Section ──` (UTF-8-of-CP850-of-UTF-8); replaced with plain ASCII `# -- ... --`. The earlier d5b9064 BOM-strip commit fixed the file header but not the inline bytes. Functionally a no-op (helm doesn't read comments) — purely a readability fix.
 
 ### Images
 

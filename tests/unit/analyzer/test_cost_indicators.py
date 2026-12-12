@@ -6,14 +6,27 @@ from analyzer.stress import count_clauses, evaluate_cost_indicators
 
 
 def _zero_counts() -> dict[str, int]:
-    return {k: 0 for k in [
-        "bool_clause_count", "bool_must_count", "bool_should_count",
-        "bool_filter_count", "bool_must_not_count", "terms_values_count",
-        "knn_clause_count", "fuzzy_clause_count", "geo_bbox_count",
-        "geo_distance_count", "geo_shape_count", "agg_clause_count",
-        "wildcard_clause_count", "nested_clause_count",
-        "runtime_mapping_count", "script_clause_count",
-    ]}
+    return {
+        k: 0
+        for k in [
+            "bool_clause_count",
+            "bool_must_count",
+            "bool_should_count",
+            "bool_filter_count",
+            "bool_must_not_count",
+            "terms_values_count",
+            "knn_clause_count",
+            "fuzzy_clause_count",
+            "geo_bbox_count",
+            "geo_distance_count",
+            "geo_shape_count",
+            "agg_clause_count",
+            "wildcard_clause_count",
+            "nested_clause_count",
+            "runtime_mapping_count",
+            "script_clause_count",
+        ]
+    }
 
 
 class TestEvaluateCostIndicators:
@@ -73,7 +86,7 @@ class TestEvaluateCostIndicators:
     def test_has_geo_shape(self):
         c = _zero_counts()
         c["geo_shape_count"] = 1
-        indicators, mult, _mults = evaluate_cost_indicators(c)
+        indicators, _mult, _mults = evaluate_cost_indicators(c)
         assert "has_geo" in indicators
         assert indicators["has_geo"] == 1
 
@@ -202,26 +215,32 @@ class TestClauseCountToCostIndicators:
 
     def test_script_heavy_query(self):
         body = {
-            "query": {"script_score": {
-                "query": {"match_all": {}},
-                "script": {"source": "doc['price'].value"},
-            }},
+            "query": {
+                "script_score": {
+                    "query": {"match_all": {}},
+                    "script": {"source": "doc['price'].value"},
+                }
+            },
             "script_fields": {
                 "f1": {"script": {"source": "1"}},
                 "f2": {"script": {"source": "2"}},
             },
         }
         counts = count_clauses(body)
-        indicators, mult, _mults = evaluate_cost_indicators(counts)
+        indicators, _mult, _mults = evaluate_cost_indicators(counts)
         assert "has_script" in indicators
         assert indicators["has_script"] == 3
 
     def test_complex_query_multiple_indicators(self):
         body = {
-            "query": {"bool": {"must": [
-                {"wildcard": {"title": {"value": "*test*"}}},
-                {"nested": {"path": "comments", "query": {"match_all": {}}}},
-            ]}},
+            "query": {
+                "bool": {
+                    "must": [
+                        {"wildcard": {"title": {"value": "*test*"}}},
+                        {"nested": {"path": "comments", "query": {"match_all": {}}}},
+                    ]
+                }
+            },
             "runtime_mappings": {"x": {"type": "keyword", "script": {}}},
         }
         counts = count_clauses(body)
@@ -236,10 +255,16 @@ class TestClauseCountToCostIndicators:
 
     def test_split_terms_trigger_large_terms_list(self):
         """Multiple terms clauses accumulate — 300+300=600 triggers threshold 500."""
-        body = {"query": {"bool": {"must": [
-            {"terms": {"color": list(range(300))}},
-            {"terms": {"size": list(range(300))}},
-        ]}}}
+        body = {
+            "query": {
+                "bool": {
+                    "must": [
+                        {"terms": {"color": list(range(300))}},
+                        {"terms": {"size": list(range(300))}},
+                    ]
+                }
+            }
+        }
         counts = count_clauses(body)
         assert counts["terms_values_count"] == 600
         indicators, mult, _mults = evaluate_cost_indicators(counts)

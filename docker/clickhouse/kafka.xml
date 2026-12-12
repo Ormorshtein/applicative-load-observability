@@ -1,0 +1,8 @@
+<clickhouse>
+    <kafka>
+        <security_protocol from_env="CLICKHOUSE_KAFKA_SECURITY_PROTOCOL"/>
+        <sasl_mechanisms from_env="CLICKHOUSE_KAFKA_SASL_MECHANISM"/>
+        <sasl_username from_env="CLICKHOUSE_KAFKA_USERNAME"/>
+        <sasl_password from_env="CLICKHOUSE_KAFKA_PASSWORD"/>
+    </kafka>
+</clickhouse>

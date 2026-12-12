@@ -12,10 +12,13 @@ _LABEL_PREFIX = "x-alo-"
 
 
 def parse_username(headers: dict) -> str:
+    username = headers.get("x-alo-user", "")
+    if username:
+        return str(username)
     auth = headers.get("authorization", "")
     if auth.startswith(_BASIC_AUTH_PREFIX):
         try:
-            raw = base64.b64decode(auth[len(_BASIC_AUTH_PREFIX):])
+            raw = base64.b64decode(auth[len(_BASIC_AUTH_PREFIX) :])
             decoded = raw.decode("utf-8", errors="replace")
             return decoded.split(":")[0]
         except (ValueError, binascii.Error, UnicodeDecodeError) as exc:
@@ -51,5 +54,7 @@ def parse_labels(headers: dict) -> dict[str, str]:
     return {
         key[prefix_len:]: str(value)
         for key, value in headers.items()
-        if key.startswith(_LABEL_PREFIX) and len(key) > prefix_len
+        if key.startswith(_LABEL_PREFIX)
+        and len(key) > prefix_len
+        and key not in {"x-alo-user", "x-alo-app"}
     }

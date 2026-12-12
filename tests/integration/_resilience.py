@@ -6,7 +6,7 @@ import subprocess
 import threading
 import time
 
-from helpers import LOADTEST_MAPPING, LatencyTracker, http_request, ndjson, rand_doc, rand_str
+from tools.common import LOADTEST_MAPPING, LatencyTracker, http_request, ndjson, rand_doc, rand_str
 
 INDEX_OVERHEAD = "resilience-overhead"
 INDEX_INTEGRITY = "resilience-integrity"
@@ -18,15 +18,24 @@ ALL_INDICES = [INDEX_OVERHEAD, INDEX_INTEGRITY, INDEX_SCALING]
 # Request / index helpers
 # ---------------------------------------------------------------------------
 
+
 def timed_request(
-    base_url: str, method: str, path: str,
-    body=None, content_type: str = "application/json", timeout: int = 15,
+    base_url: str,
+    method: str,
+    path: str,
+    body=None,
+    content_type: str = "application/json",
+    timeout: int = 15,
 ) -> tuple[int, bytes, float]:
     """Execute an HTTP request and return (status, body, elapsed_ms)."""
     start = time.perf_counter()
     status, resp_body = http_request(
-        base_url, method, path, body,
-        content_type=content_type, timeout=timeout,
+        base_url,
+        method,
+        path,
+        body,
+        content_type=content_type,
+        timeout=timeout,
     )
     elapsed_ms = (time.perf_counter() - start) * 1000
     return status, resp_body, elapsed_ms
@@ -52,8 +61,7 @@ def build_bulk_body(index: str, count: int = 10) -> str:
 def seed_index(base_url: str, index: str, count: int = 50) -> None:
     create_index(base_url, index)
     body = build_bulk_body(index, count)
-    http_request(base_url, "POST", "/_bulk", body,
-                 content_type="application/x-ndjson", timeout=30)
+    http_request(base_url, "POST", "/_bulk", body, content_type="application/x-ndjson", timeout=30)
     refresh_index(base_url, index)
 
 
@@ -64,7 +72,10 @@ def cleanup_indices(base_url: str) -> None:
 
 
 def print_comparison(
-    label: str, gw: LatencyTracker, direct: LatencyTracker, operations: list[str],
+    label: str,
+    gw: LatencyTracker,
+    direct: LatencyTracker,
+    operations: list[str],
 ) -> dict[str, dict[str, float]]:
     """Print a latency comparison table. Returns overhead percentages."""
     print(f"\n{'=' * 60}")
@@ -91,9 +102,16 @@ def print_comparison(
 # Test 1: Gateway overhead
 # ---------------------------------------------------------------------------
 
+
 def _run_iterations(
-    base_url: str, tracker: LatencyTracker,
-    op_name: str, method: str, path: str, body, ct: str, iterations: int,
+    base_url: str,
+    tracker: LatencyTracker,
+    op_name: str,
+    method: str,
+    path: str,
+    body,
+    ct: str,
+    iterations: int,
 ) -> None:
     for _ in range(iterations):
         if op_name == "index":
@@ -106,8 +124,11 @@ def _run_iterations(
 
 
 def run_overhead_test(
-    gateway: str, direct_es: str,
-    iterations: int, max_p50: float, max_p95: float,
+    gateway: str,
+    direct_es: str,
+    iterations: int,
+    max_p50: float,
+    max_p95: float,
 ) -> bool:
     print(f"\n{'=' * 60}")
     print("  TEST 1: Gateway Overhead")
@@ -117,8 +138,7 @@ def run_overhead_test(
     seed_index(direct_es, INDEX_OVERHEAD)
 
     operations = {
-        "search": ("POST", f"/{INDEX_OVERHEAD}/_search",
-                   {"query": {"match_all": {}}, "size": 10}),
+        "search": ("POST", f"/{INDEX_OVERHEAD}/_search", {"query": {"match_all": {}}, "size": 10}),
         "index": ("PUT", f"/{INDEX_OVERHEAD}/_doc/{rand_str(12)}", rand_doc()),
         "bulk": ("POST", "/_bulk", build_bulk_body(INDEX_OVERHEAD)),
     }
@@ -149,11 +169,16 @@ def run_overhead_test(
 
 
 # ---------------------------------------------------------------------------
-# Test 2: Data integrity with Logstash up/down
+# Test 2: Data integrity with analyzer up/down
 # ---------------------------------------------------------------------------
 
+
 def _write_and_verify_docs(
-    gateway: str, direct_es: str, index: str, prefix: str, count: int,
+    gateway: str,
+    direct_es: str,
+    index: str,
+    prefix: str,
+    count: int,
 ) -> tuple[int, int]:
     """Write docs through gateway, verify via direct ES. Returns (found, mismatches)."""
     docs_sent: dict[str, dict] = {}
@@ -182,38 +207,52 @@ def _write_and_verify_docs(
 def _docker_compose(action: str, service: str, compose_dir: str) -> None:
     subprocess.run(
         ["docker", "compose", action, service],
-        cwd=compose_dir, check=True, capture_output=True, timeout=30,
+        cwd=compose_dir,
+        check=True,
+        capture_output=True,
+        timeout=30,
     )
 
 
 def run_integrity_test(
-    gateway: str, direct_es: str, docs_per_phase: int, compose_dir: str,
+    gateway: str,
+    direct_es: str,
+    docs_per_phase: int,
+    compose_dir: str,
 ) -> bool:
     print(f"\n{'=' * 60}")
-    print("  TEST 2: Data Integrity (Logstash up / down)")
+    print("  TEST 2: Data Integrity (analyzer up / down)")
     print(f"{'=' * 60}")
     print(f"  Docs per phase: {docs_per_phase}")
 
     create_index(direct_es, INDEX_INTEGRITY)
 
-    print("  Phase A: Logstash UP — writing docs ...", end=" ", flush=True)
+    print("  Phase A: analyzer UP — writing docs ...", end=" ", flush=True)
     found_a, mismatch_a = _write_and_verify_docs(
-        gateway, direct_es, INDEX_INTEGRITY, "integrity-a", docs_per_phase,
+        gateway,
+        direct_es,
+        INDEX_INTEGRITY,
+        "integrity-a",
+        docs_per_phase,
     )
     print(f"found={found_a}/{docs_per_phase}, mismatches={mismatch_a}")
 
-    print("  Phase B: stopping Logstash ...", end=" ", flush=True)
+    print("  Phase B: stopping analyzer ...", end=" ", flush=True)
     try:
-        _docker_compose("stop", "logstash", compose_dir)
+        _docker_compose("stop", "analyzer", compose_dir)
         print("stopped")
-        print("  Phase B: Logstash DOWN — writing docs ...", end=" ", flush=True)
+        print("  Phase B: analyzer DOWN — writing docs ...", end=" ", flush=True)
         found_b, mismatch_b = _write_and_verify_docs(
-            gateway, direct_es, INDEX_INTEGRITY, "integrity-b", docs_per_phase,
+            gateway,
+            direct_es,
+            INDEX_INTEGRITY,
+            "integrity-b",
+            docs_per_phase,
         )
         print(f"found={found_b}/{docs_per_phase}, mismatches={mismatch_b}")
     finally:
-        print("  Restarting Logstash ...", end=" ", flush=True)
-        _docker_compose("start", "logstash", compose_dir)
+        print("  Restarting analyzer ...", end=" ", flush=True)
+        _docker_compose("start", "analyzer", compose_dir)
         print("started")
 
     status, body = http_request(direct_es, "GET", f"/{INDEX_INTEGRITY}/_count")
@@ -241,15 +280,19 @@ def run_integrity_test(
 # Test 3: Scaling overhead
 # ---------------------------------------------------------------------------
 
+
 def _scaling_worker(
-    base_url: str, index: str, tracker: LatencyTracker,
-    label: str, stop_event: threading.Event,
+    base_url: str,
+    index: str,
+    tracker: LatencyTracker,
+    label: str,
+    stop_event: threading.Event,
 ) -> None:
     ops = [
-        lambda: timed_request(base_url, "POST", f"/{index}/_search",
-                               {"query": {"match_all": {}}, "size": 10}),
-        lambda: timed_request(base_url, "PUT",
-                               f"/{index}/_doc/{rand_str(12)}", rand_doc()),
+        lambda: timed_request(
+            base_url, "POST", f"/{index}/_search", {"query": {"match_all": {}}, "size": 10}
+        ),
+        lambda: timed_request(base_url, "PUT", f"/{index}/_doc/{rand_str(12)}", rand_doc()),
     ]
     while not stop_event.is_set():
         status, _, elapsed = random.choice(ops)()
@@ -258,7 +301,10 @@ def _scaling_worker(
 
 
 def run_scaling_test(
-    gateway: str, direct_es: str, worker_counts: list[int], duration: int,
+    gateway: str,
+    direct_es: str,
+    worker_counts: list[int],
+    duration: int,
 ) -> bool:
     print(f"\n{'=' * 60}")
     print("  TEST 3: Scaling Overhead")
@@ -274,8 +320,9 @@ def run_scaling_test(
         stop = threading.Event()
 
         threads = [
-            threading.Thread(target=_scaling_worker, daemon=True,
-                             args=(url, INDEX_SCALING, trk, "mixed", stop))
+            threading.Thread(
+                target=_scaling_worker, daemon=True, args=(url, INDEX_SCALING, trk, "mixed", stop)
+            )
             for _ in range(num_workers)
             for url, trk in [(gateway, gw_tracker), (direct_es, direct_tracker)]
         ]

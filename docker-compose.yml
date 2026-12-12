@@ -10,12 +10,17 @@ services:
       - CLICKHOUSE_USER=${CLICKHOUSE_USER:-default}
       - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD:-}
       - CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1
+      - CLICKHOUSE_KAFKA_SECURITY_PROTOCOL=${CLICKHOUSE_KAFKA_SECURITY_PROTOCOL:-${ALO_KAFKA_SECURITY_PROTOCOL:-PLAINTEXT}}
+      - CLICKHOUSE_KAFKA_SASL_MECHANISM=${CLICKHOUSE_KAFKA_SASL_MECHANISM:-${ALO_KAFKA_SASL_MECHANISM:-SCRAM-SHA-256}}
+      - CLICKHOUSE_KAFKA_USERNAME=${CLICKHOUSE_KAFKA_USERNAME:-${ALO_KAFKA_USERNAME:-}}
+      - CLICKHOUSE_KAFKA_PASSWORD=${CLICKHOUSE_KAFKA_PASSWORD:-${ALO_KAFKA_PASSWORD:-}}
     ulimits:
       nofile:
         soft: 262144
         hard: 262144
     volumes:
       - ch-data:/var/lib/clickhouse
+      - ./docker/clickhouse/kafka.xml:/etc/clickhouse-server/config.d/kafka.xml:ro
     networks:
       - obs-net
     healthcheck:
@@ -25,7 +30,11 @@ services:
       retries: 10
 
   ch-setup:
-    image: oracle1012/applicative-load-observability:ch-setup-2.1.21
+    build:
+      context: .
+      dockerfile: clickhouse_setup/Dockerfile
+    image: oracle1012/applicative-load-observability:ch-setup-3.0.0
+    command: ["python", "-m", "clickhouse_setup.setup"]
     environment:
       - CLICKHOUSE_URL=${CLICKHOUSE_URL:-http://clickhouse:8123}
       - CLICKHOUSE_USER=${CLICKHOUSE_USER:-default}
@@ -34,59 +43,125 @@ services:
       - CLICKHOUSE_CA_CERT=${CLICKHOUSE_CA_CERT:-}
       - CLICKHOUSE_INSECURE=${CLICKHOUSE_INSECURE:-false}
       - CLICKHOUSE_CLUSTER=${CLICKHOUSE_CLUSTER:-}
+      - CLICKHOUSE_KAFKA_BROKERS=${CLICKHOUSE_KAFKA_BROKERS:-${KAFKA_BROKERS:-${ALO_KAFKA_BROKERS:-kafka:9092}}}
+      - CLICKHOUSE_KAFKA_RESULTS_TOPIC=${CLICKHOUSE_KAFKA_RESULTS_TOPIC:-${KAFKA_RESULTS_TOPIC:-alo-analyzer-results}}
+      - CLICKHOUSE_KAFKA_GROUP=${CLICKHOUSE_KAFKA_GROUP:-alo-clickhouse}
     networks:
       - obs-net
     depends_on:
       clickhouse:
         condition: service_healthy
-    restart: on-failure
+      kafka-init:
+        condition: service_completed_successfully
+    restart: "no"
 
-  logstash:
-    build:
-      context: .
-      dockerfile: logstash/Dockerfile
-    image: oracle1012/applicative-load-observability:logstash-2.1.21
-    ports:
-      - "8080:8080"
-      # - "9600:9600"  # Uncomment to expose Logstash monitoring API
+  kafka:
+    image: apache/kafka:3.9.0
     environment:
-      - CLICKHOUSE_URL=${CLICKHOUSE_URL:-http://clickhouse:8123}
-      - CLICKHOUSE_USER=${CLICKHOUSE_USER:-default}
-      - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD:-}
-      - CLICKHOUSE_DATABASE=${CLICKHOUSE_DATABASE:-alo}
-      - ANALYZER_URL=${ANALYZER_URL:-http://analyzer:8000/analyze}
-      - LOGSTASH_HTTP_PORT=${LOGSTASH_HTTP_PORT:-8080}
-      - CLUSTER_NAME=${CLUSTER_NAME:-default}
-      - LS_JAVA_OPTS=${LS_JAVA_OPTS:--Xms512m -Xmx512m}
-      - LS_CH_FLUSH_SIZE=${LS_CH_FLUSH_SIZE:-5000}
-      - LS_CH_DEAD_LETTER_FLUSH_SIZE=${LS_CH_DEAD_LETTER_FLUSH_SIZE:-1000}
-      - LS_CH_IDLE_FLUSH_TIME=${LS_CH_IDLE_FLUSH_TIME:-5}
-      - LS_CH_AUTOMATIC_RETRIES=${LS_CH_AUTOMATIC_RETRIES:-3}
-      - LS_CH_POOL_MAX=${LS_CH_POOL_MAX:-10}
-      - LS_CH_SETTINGS=${LS_CH_SETTINGS:-input_format_skip_unknown_fields=1,async_insert=1,wait_for_async_insert=0}
+      - KAFKA_NODE_ID=1
+      - KAFKA_PROCESS_ROLES=broker,controller
+      - KAFKA_LISTENERS=PLAINTEXT://:9092,SASL_PLAINTEXT://:9094,CONTROLLER://:9093
+      - KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092,SASL_PLAINTEXT://kafka:9094
+      - KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER
+      - KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,SASL_PLAINTEXT:SASL_PLAINTEXT
+      - KAFKA_INTER_BROKER_LISTENER_NAME=PLAINTEXT
+      - KAFKA_SASL_ENABLED_MECHANISMS=SCRAM-SHA-256
+      - KAFKA_OPTS=-Djava.security.auth.login.config=/etc/kafka/server_jaas.conf
+      - KAFKA_CONTROLLER_QUORUM_VOTERS=1@kafka:9093
+      - KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1
+      - KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR=1
+      - KAFKA_TRANSACTION_STATE_LOG_MIN_ISR=1
+      - CLUSTER_ID=MkU3OEVBNTcwNTJENDM2Qk
+    networks:
+      - obs-net
     volumes:
-      - ./logstash/pipeline/:/usr/share/logstash/pipeline/
-      - ./logstash/logstash.yml:/usr/share/logstash/logstash.yml:ro
-      - ./logstash/pipelines.yml:/usr/share/logstash/config/pipelines.yml:ro
+      - ./docker/kafka/server_jaas.conf:/etc/kafka/server_jaas.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  kafka-user-init:
+    image: apache/kafka:3.9.0
+    environment:
+      - LOCAL_KAFKA_SASL_USERNAME=${LOCAL_KAFKA_SASL_USERNAME:-}
+      - LOCAL_KAFKA_SASL_PASSWORD=${LOCAL_KAFKA_SASL_PASSWORD:-}
+    command:
+      - /bin/bash
+      - -ec
+      - |
+        if [ -z "$$LOCAL_KAFKA_SASL_USERNAME" ] && [ -z "$$LOCAL_KAFKA_SASL_PASSWORD" ]; then
+          echo "Kafka SCRAM user not configured; skipping local credential initialization"
+          exit 0
+        fi
+        if [ -z "$$LOCAL_KAFKA_SASL_USERNAME" ] || [ -z "$$LOCAL_KAFKA_SASL_PASSWORD" ]; then
+          echo "Both LOCAL_KAFKA_SASL_USERNAME and LOCAL_KAFKA_SASL_PASSWORD are required" >&2
+          exit 1
+        fi
+        /opt/kafka/bin/kafka-configs.sh --bootstrap-server kafka:9092 \
+          --alter --add-config "SCRAM-SHA-256=[password=$$LOCAL_KAFKA_SASL_PASSWORD]" \
+          --entity-type users --entity-name "$$LOCAL_KAFKA_SASL_USERNAME"
+    networks:
+      - obs-net
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"
+
+  kafka-init:
+    image: apache/kafka:3.9.0
+    command:
+      - /bin/bash
+      - -ec
+      - |
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 \
+          --create --if-not-exists --topic "${ALO_KAFKA_TOPIC_EVENTS:-${KAFKA_EVENTS_TOPIC:-alo-gateway-events}}" \
+          --partitions 1 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 \
+          --create --if-not-exists --topic "${KAFKA_RESULTS_TOPIC:-alo-analyzer-results}" \
+          --partitions 1 --replication-factor 1
+    networks:
+      - obs-net
+    depends_on:
+      kafka:
+        condition: service_healthy
+      kafka-user-init:
+        condition: service_completed_successfully
+    restart: "no"
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.17.0
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    ports:
+      - "${ELASTICSEARCH_PORT:-9201}:9200"
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
     networks:
       - obs-net
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:8080/ || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9200/ >/dev/null || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 15
-    depends_on:
-      clickhouse:
-        condition: service_healthy
-      analyzer:
-        condition: service_healthy
+      retries: 30
 
   analyzer:
     build:
       context: .
       dockerfile: analyzer/Dockerfile
-    image: oracle1012/applicative-load-observability:analyzer-2.1.21
+    image: oracle1012/applicative-load-observability:analyzer-3.0.0
     environment:
+      - KAFKA_BROKERS=${KAFKA_BROKERS:-${ALO_KAFKA_BROKERS:-kafka:9092}}
+      - KAFKA_SECURITY_PROTOCOL=${KAFKA_SECURITY_PROTOCOL:-${ALO_KAFKA_SECURITY_PROTOCOL:-PLAINTEXT}}
+      - KAFKA_SASL_MECHANISM=${KAFKA_SASL_MECHANISM:-${ALO_KAFKA_SASL_MECHANISM:-SCRAM-SHA-256}}
+      - KAFKA_SASL_USERNAME=${KAFKA_SASL_USERNAME:-${ALO_KAFKA_USERNAME:-}}
+      - KAFKA_SASL_PASSWORD=${KAFKA_SASL_PASSWORD:-${ALO_KAFKA_PASSWORD:-}}
+      - KAFKA_SSL_CA_LOCATION=${KAFKA_SSL_CA_LOCATION:-}
+      - KAFKA_EVENTS_TOPIC=${KAFKA_EVENTS_TOPIC:-${ALO_KAFKA_TOPIC_EVENTS:-alo-gateway-events}}
+      - KAFKA_RESULTS_TOPIC=${KAFKA_RESULTS_TOPIC:-alo-analyzer-results}
       - CLICKHOUSE_URL=${CLICKHOUSE_URL:-http://clickhouse:8123}
       - CLICKHOUSE_USER=${CLICKHOUSE_USER:-default}
       - CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD:-}
@@ -108,8 +183,10 @@ services:
     networks:
       - obs-net
     depends_on:
-      clickhouse:
-        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      ch-setup:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\" || exit 1"]
       interval: 10s
@@ -138,6 +215,7 @@ services:
         exec /run.sh
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning
+      - ./helm/alo/files:/etc/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     networks:
       - obs-net
@@ -149,7 +227,7 @@ services:
     build:
       context: gateway
       dockerfile: Dockerfile
-    image: oracle1012/applicative-load-observability:gateway-2.1.21
+    image: oracle1012/applicative-load-observability:gateway-3.0.0
     volumes:
       - ./gateway/nginx.conf.template:/etc/nginx/nginx.conf.template:ro
     ports:
@@ -157,16 +235,38 @@ services:
     environment:
       - DNS_RESOLVER=${DNS_RESOLVER:-127.0.0.11}
       - ELASTICSEARCH_HOST=${ELASTICSEARCH_HOST:-elasticsearch:9200}
-      - LOGSTASH_URL=${LOGSTASH_URL:-http://logstash:8080/}
-      - GATEWAY_PORT=${GATEWAY_PORT:-9200}
-      - WORKER_CONNECTIONS=${WORKER_CONNECTIONS:-1024}
-      - LOGSTASH_TIMEOUT_MS=${LOGSTASH_TIMEOUT_MS:-1000}
+      - ALO_KAFKA_BROKERS=${ALO_KAFKA_BROKERS:-${KAFKA_BROKERS:-kafka:9092}}
+      - ALO_KAFKA_TOPIC_EVENTS=${ALO_KAFKA_TOPIC_EVENTS:-${KAFKA_EVENTS_TOPIC:-alo-gateway-events}}
+      - ALO_KAFKA_SECURITY_PROTOCOL=${ALO_KAFKA_SECURITY_PROTOCOL:-PLAINTEXT}
+      - ALO_KAFKA_SASL_MECHANISM=${ALO_KAFKA_SASL_MECHANISM:-SCRAM-SHA-256}
+      - ALO_KAFKA_USERNAME=${ALO_KAFKA_USERNAME:-}
+      - ALO_KAFKA_PASSWORD=${ALO_KAFKA_PASSWORD:-}
+      - ALO_KAFKA_TLS_VERIFY=${ALO_KAFKA_TLS_VERIFY:-true}
+      - ALO_CAPTURE_MODE=${ALO_CAPTURE_MODE:-strip}
+      - ALO_RESP_HEAD_BYTES=${ALO_RESP_HEAD_BYTES:-8192}
+      - ALO_REQ_KEEP_MAX_BYTES=${ALO_REQ_KEEP_MAX_BYTES:-1048576}
+      - ALO_INLINE_MAX_BYTES=${ALO_INLINE_MAX_BYTES:-16384}
+      - ALO_STRIP_THREADS=${ALO_STRIP_THREADS:-4}
+      - ALO_STRIP_MAX_QUEUE=${ALO_STRIP_MAX_QUEUE:-256}
+      - ALO_INFLIGHT_BUDGET_BYTES=${ALO_INFLIGHT_BUDGET_BYTES:-268435456}
+      - ALO_KAFKA_MAX_MESSAGE_BYTES=${ALO_KAFKA_MAX_MESSAGE_BYTES:-1048576}
+      - ALO_MSEARCH_MAX_WINDOWS=${ALO_MSEARCH_MAX_WINDOWS:-2000}
+      - ALO_MSEARCH_WINDOW_BYTES=${ALO_MSEARCH_WINDOW_BYTES:-256}
+      - ALO_SPOOL_DIR=${ALO_SPOOL_DIR:-/tmp/nginx/alo_spool}
       - CLUSTER_NAME=${CLUSTER_NAME:-default}
-      - CLIENT_BODY_BUFFER_SIZE=${CLIENT_BODY_BUFFER_SIZE:-64m}
+      - GATEWAY_PORT=${GATEWAY_PORT:-9200}
+      - WORKER_PROCESSES=${WORKER_PROCESSES:-auto}
+      - WORKER_CONNECTIONS=${WORKER_CONNECTIONS:-1024}
+      - ERROR_LOG_LEVEL=${ERROR_LOG_LEVEL:-warn}
+      - CLIENT_BODY_BUFFER_SIZE=${CLIENT_BODY_BUFFER_SIZE:-8m}
+      - PROXY_READ_TIMEOUT=${PROXY_READ_TIMEOUT:-60s}
+      - PROXY_CONNECT_TIMEOUT=${PROXY_CONNECT_TIMEOUT:-10s}
     networks:
       - obs-net
     depends_on:
-      logstash:
+      kafka-init:
+        condition: service_completed_successfully
+      elasticsearch:
         condition: service_healthy
 
   # ── Prometheus monitoring stack (activate with: docker compose --profile prometheus up) ──
@@ -181,7 +281,7 @@ services:
       - "9090:9090"
     # CLUSTER_NAME stamps the `cluster` external label (expanded by
     # --enable-feature=expand-external-labels) so the Grafana Stack Health
-    # dashboard can scope per cluster. Keep it equal to the logstash
+    # dashboard can scope per cluster. Keep it equal to the gateway
     # CLUSTER_NAME so Prometheus and ClickHouse panels agree.
     environment:
       CLUSTER_NAME: ${CLUSTER_NAME:-default}
@@ -209,18 +309,9 @@ services:
   # ClickHouse exposes a built-in /metrics endpoint on port 9363 (configurable).
   # Add a scrape_config in prometheus.yml pointing to clickhouse:9363 when enabled.
 
-  logstash-exporter:
-    image: kuskoman/logstash-exporter:v1.9.1
-    profiles: ["prometheus"]
-    environment:
-      - LOGSTASH_URL=http://logstash:9600
-    networks:
-      - obs-net
-    depends_on:
-      - logstash
-
 volumes:
   ch-data:
+  es-data:
   grafana-data:
   prometheus-data:
 

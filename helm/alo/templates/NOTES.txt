@@ -1,6 +1,7 @@
-ALO (Applicative Load Observability) has been deployed!
+ALO (Applicative Load Observability) has been deployed.
 
 === Gateway (Elasticsearch Proxy) ===
+{{- if .Values.gateway.enabled }}
 {{- if contains "NodePort" .Values.gateway.service.type }}
   export NODE_PORT=$(kubectl get --namespace {{ .Release.Namespace }} -o jsonpath="{.spec.ports[0].nodePort}" services {{ include "alo.fullname" . }}-gateway)
   export NODE_IP=$(kubectl get nodes --namespace {{ .Release.Namespace }} -o jsonpath="{.items[0].status.addresses[0].address}")
@@ -14,14 +15,14 @@ ALO (Applicative Load Observability) has been deployed!
 {{- end }}
 
 Point your applications to the gateway instead of Elasticsearch directly.
-
-=== Logstash (Pipeline) ===
-{{- if .Values.logstash.external.enabled }}
-  Logstash (external): {{ .Values.logstash.external.url }}
-{{- else }}
-  kubectl port-forward --namespace {{ .Release.Namespace }} svc/{{ include "alo.fullname" . }}-logstash {{ .Values.logstash.service.httpPort }}:{{ .Values.logstash.service.httpPort }}
-  echo "Logstash HTTP: http://localhost:{{ .Values.logstash.service.httpPort }}"
 {{- end }}
+
+=== Kafka transport ===
+  Brokers: {{ .Values.kafka.brokers }}
+  Events topic: {{ .Values.kafka.eventsTopic }}
+  Results topic: {{ .Values.kafka.resultsTopic }}
+  Security protocol: {{ .Values.kafka.securityProtocol }}
+  Capture mode: {{ .Values.gateway.capture.mode }}
 
 {{- if .Values.clickhouse.external.enabled }}
 
@@ -52,30 +53,23 @@ Point your applications to the gateway instead of Elasticsearch directly.
 {{- end }}
 {{- end }}
 
-{{- if or .Values.gateway.exporter.enabled .Values.logstash.exporter.enabled .Values.clickhouse.exporter.enabled }}
+{{- if or .Values.gateway.exporter.enabled .Values.clickhouse.exporter.enabled }}
 
-=== Prometheus Exporters ===
+=== Prometheus metrics ===
+  Gateway Lua metrics: port 9145
   {{- if .Values.gateway.exporter.enabled }}
-  Gateway (nginx-exporter): port {{ .Values.gateway.exporter.port }}
-  {{- end }}
-  {{- if and .Values.logstash.exporter.enabled (not .Values.logstash.external.enabled) }}
-  Logstash (logstash-exporter): port {{ .Values.logstash.exporter.port }}
+  Gateway nginx exporter: port {{ .Values.gateway.exporter.port }}
   {{- end }}
   {{- if and .Values.clickhouse.exporter.enabled (not .Values.clickhouse.external.enabled) }}
-  ClickHouse (built-in): port {{ .Values.clickhouse.exporter.port }}/metrics
+  ClickHouse built-in metrics: port {{ .Values.clickhouse.exporter.port }}/metrics
   {{- end }}
   {{- if .Values.serviceMonitors.enabled }}
   ServiceMonitors deployed for Prometheus Operator autodiscovery.
   {{- end }}
 {{- end }}
 
-{{- if .Values.ingress.enabled }}
+{{- if and .Values.ingress.enabled .Values.ingress.gateway.host }}
 
 === Ingress ===
-{{- if .Values.ingress.gateway.host }}
   Gateway: http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.gateway.host }}{{ .Values.ingress.gateway.path }}
-{{- end }}
-{{- if .Values.ingress.logstash.host }}
-  Logstash: http{{ if .Values.ingress.tls }}s{{ end }}://{{ .Values.ingress.logstash.host }}{{ .Values.ingress.logstash.path }}
-{{- end }}
 {{- end }}

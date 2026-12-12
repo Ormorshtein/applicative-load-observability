@@ -20,17 +20,16 @@ ruff:
   <<: *python-setup
   stage: lint
   script:
-    - ruff check .
-    - ruff format --check .
+    - ./scripts/ci.sh lint
 
 mypy:
   <<: *python-setup
   stage: lint
   script:
-    - mypy analyzer/
+    - ./scripts/ci.sh typecheck
 
 unit-tests:
   <<: *python-setup
   stage: test
   script:
-    - pytest tests/unit/ --cov=analyzer --cov-report=term-missing
+    - ./scripts/ci.sh test

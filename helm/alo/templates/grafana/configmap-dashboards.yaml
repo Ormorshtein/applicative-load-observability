@@ -11,7 +11,7 @@ binaryData:
   alo-main-he.json: {{ .Files.Get "files/grafana-alo-main-he.json" | b64enc }}
   alo-cost-indicators.json: {{ .Files.Get "files/grafana-alo-cost-indicators.json" | b64enc }}
   alo-usage.json: {{ .Files.Get "files/grafana-alo-usage.json" | b64enc }}
-  {{- if or .Values.gateway.exporter.enabled .Values.logstash.exporter.enabled }}
+  {{- if or .Values.gateway.enabled .Values.analyzer.enabled }}
   alo-health.json: {{ .Files.Get "files/grafana-alo-health.json" | b64enc }}
   {{- end }}
 {{- end }}

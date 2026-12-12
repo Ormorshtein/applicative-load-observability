@@ -28,7 +28,11 @@ from analyzer.parser import (
 # Header extraction: parse_username
 # ---------------------------------------------------------------------------
 
+
 class TestParseUsername:
+    def test_gateway_username_without_authorization_header(self):
+        assert parse_username({"x-alo-user": "alice"}) == "alice"
+
     def test_basic_auth(self):
         token = base64.b64encode(b"alice:password").decode()
         assert parse_username({"authorization": f"Basic {token}"}) == "alice"
@@ -63,6 +67,7 @@ class TestParseUsername:
 # Header extraction: parse_applicative_provider
 # ---------------------------------------------------------------------------
 
+
 class TestParseApplicativeProvider:
     def test_x_app_name_fallback(self):
         assert parse_applicative_provider({"x-app-name": "catalog-sync"}) == "catalog-sync"
@@ -75,7 +80,10 @@ class TestParseApplicativeProvider:
         assert parse_applicative_provider(headers) == "curl"
 
     def test_user_agent_fallback(self):
-        assert parse_applicative_provider({"user-agent": "elasticsearch-py/8.13.0"}) == "elasticsearch-py"
+        assert (
+            parse_applicative_provider({"user-agent": "elasticsearch-py/8.13.0"})
+            == "elasticsearch-py"
+        )
 
     def test_user_agent_with_space(self):
         assert parse_applicative_provider({"user-agent": "curl 7.81.0"}) == "curl"
@@ -96,6 +104,7 @@ class TestParseApplicativeProvider:
 # Header extraction: parse_user_agent
 # ---------------------------------------------------------------------------
 
+
 class TestParseUserAgent:
     def test_present(self):
         assert parse_user_agent({"user-agent": "curl/7.81.0"}) == "curl/7.81.0"
@@ -108,6 +117,7 @@ class TestParseUserAgent:
 # Header extraction: parse_labels
 # ---------------------------------------------------------------------------
 
+
 class TestParseLabels:
     def test_single_label(self):
         assert parse_labels({"x-alo-team": "payments"}) == {"team": "payments"}
@@ -115,6 +125,10 @@ class TestParseLabels:
     def test_multiple_labels(self):
         headers = {"x-alo-team": "payments", "x-alo-env": "staging"}
         assert parse_labels(headers) == {"team": "payments", "env": "staging"}
+
+    def test_gateway_identity_headers_are_not_labels(self):
+        headers = {"x-alo-user": "alice", "x-alo-app": "search-api", "x-alo-team": "payments"}
+        assert parse_labels(headers) == {"team": "payments"}
 
     def test_ignores_non_alo_headers(self):
         headers = {"x-alo-team": "payments", "user-agent": "curl/7", "authorization": "Basic abc"}
@@ -141,22 +155,35 @@ class TestParseLabels:
 # Path parsing: parse_target
 # ---------------------------------------------------------------------------
 
+
 class TestParseTarget:
-    @pytest.mark.parametrize("path, expected", [
-        ("/products/_search",           "products"),
-        ("/logs-*/_search",             "logs-*"),
-        ("/index1,index2/_search",      "index1,index2"),
-        ("/_search",                    "_all"),
-        ("/myindex/_doc/123",           "myindex"),
-        ("/_bulk",                      "_all"),
-        ("/myindex/_update_by_query",   "myindex"),
-        ("/",                           "_all"),
-        ("",                            "_all"),
-        ("/myindex/_create/abc",        "myindex"),
-    ], ids=[
-        "single_index", "wildcard", "multi_index", "no_index",
-        "doc_path", "bulk_no_index", "nested_path", "root", "empty", "create",
-    ])
+    @pytest.mark.parametrize(
+        "path, expected",
+        [
+            ("/products/_search", "products"),
+            ("/logs-*/_search", "logs-*"),
+            ("/index1,index2/_search", "index1,index2"),
+            ("/_search", "_all"),
+            ("/myindex/_doc/123", "myindex"),
+            ("/_bulk", "_all"),
+            ("/myindex/_update_by_query", "myindex"),
+            ("/", "_all"),
+            ("", "_all"),
+            ("/myindex/_create/abc", "myindex"),
+        ],
+        ids=[
+            "single_index",
+            "wildcard",
+            "multi_index",
+            "no_index",
+            "doc_path",
+            "bulk_no_index",
+            "nested_path",
+            "root",
+            "empty",
+            "create",
+        ],
+    )
     def test_parse_target(self, path, expected):
         assert parse_target(path) == expected
 
@@ -165,33 +192,53 @@ class TestParseTarget:
 # Path parsing: parse_operation
 # ---------------------------------------------------------------------------
 
+
 class TestParseOperation:
-    @pytest.mark.parametrize("method, path, expected", [
-        ("POST",   "/products/_search",          "_search"),
-        ("POST",   "/_bulk",                     "_bulk"),
-        ("PUT",    "/myindex/_doc/123",           "index"),
-        ("DELETE", "/myindex/_doc/123",           "delete"),
-        ("PUT",    "/myindex/_create/abc",        "_create"),
-        ("POST",   "/myindex/_update/abc",        "_update"),
-        ("POST",   "/myindex/_update_by_query",   "_update_by_query"),
-        ("POST",   "/myindex/_delete_by_query",   "_delete_by_query"),
-        ("GET",    "/myindex",                    "get"),
-        ("PUT",    "/myindex",                    "index"),
-        ("DELETE", "/myindex",                    "delete"),
-        ("GET",    "/",                           "get"),
-        ("POST",   "/",                           "index"),
-        ("GET",    "/myindex/_doc/123",            "get"),
-        ("HEAD",   "/myindex/_doc/123",            "get"),
-        ("POST",   "/myindex/_doc",               "index"),
-        ("POST",   "/myindex/_count",             "_count"),
-        ("POST",   "/myindex/_validate/query",    "_validate"),
-        ("POST",   "/_msearch",                   "_msearch"),
-    ], ids=[
-        "search", "bulk", "doc_put_index", "doc_delete", "create",
-        "update", "update_by_query", "delete_by_query",
-        "get_index", "put_index", "delete_index", "root_get", "root_post",
-        "doc_get", "head_is_get", "post_doc_index", "count", "validate", "msearch",
-    ])
+    @pytest.mark.parametrize(
+        "method, path, expected",
+        [
+            ("POST", "/products/_search", "_search"),
+            ("POST", "/_bulk", "_bulk"),
+            ("PUT", "/myindex/_doc/123", "index"),
+            ("DELETE", "/myindex/_doc/123", "delete"),
+            ("PUT", "/myindex/_create/abc", "_create"),
+            ("POST", "/myindex/_update/abc", "_update"),
+            ("POST", "/myindex/_update_by_query", "_update_by_query"),
+            ("POST", "/myindex/_delete_by_query", "_delete_by_query"),
+            ("GET", "/myindex", "get"),
+            ("PUT", "/myindex", "index"),
+            ("DELETE", "/myindex", "delete"),
+            ("GET", "/", "get"),
+            ("POST", "/", "index"),
+            ("GET", "/myindex/_doc/123", "get"),
+            ("HEAD", "/myindex/_doc/123", "get"),
+            ("POST", "/myindex/_doc", "index"),
+            ("POST", "/myindex/_count", "_count"),
+            ("POST", "/myindex/_validate/query", "_validate"),
+            ("POST", "/_msearch", "_msearch"),
+        ],
+        ids=[
+            "search",
+            "bulk",
+            "doc_put_index",
+            "doc_delete",
+            "create",
+            "update",
+            "update_by_query",
+            "delete_by_query",
+            "get_index",
+            "put_index",
+            "delete_index",
+            "root_get",
+            "root_post",
+            "doc_get",
+            "head_is_get",
+            "post_doc_index",
+            "count",
+            "validate",
+            "msearch",
+        ],
+    )
     def test_parse_operation(self, method, path, expected):
         assert parse_operation(method, path) == expected
 
@@ -199,6 +246,7 @@ class TestParseOperation:
 # ---------------------------------------------------------------------------
 # Request body extraction
 # ---------------------------------------------------------------------------
+
 
 class TestParseSize:
     def test_explicit_size(self):
@@ -264,12 +312,7 @@ class TestScrubBulkTemplate:
         assert "products" in targets
 
     def test_multiple_indices(self):
-        body = (
-            '{"index":{"_index":"idx1"}}\n'
-            '{"data":1}\n'
-            '{"create":{"_index":"idx2"}}\n'
-            '{"data":2}\n'
-        )
+        body = '{"index":{"_index":"idx1"}}\n{"data":1}\n{"create":{"_index":"idx2"}}\n{"data":2}\n'
         template, targets = scrub_bulk_template(body)
         result = json.loads(template)
         assert sorted(result["target"]) == ["idx1", "idx2"]
@@ -296,7 +339,7 @@ class TestScrubBulkTemplate:
 
     def test_blank_lines_skipped(self):
         body = '\n{"index":{"_index":"products"}}\n\n{"data":1}\n\n'
-        template, targets = scrub_bulk_template(body)
+        template, _targets = scrub_bulk_template(body)
         result = json.loads(template)
         assert result["actions"] == ["index"]
 
@@ -341,18 +384,12 @@ class TestParseBulkDocCount:
 
     def test_delete_only_no_doc_body(self):
         """delete actions have no document body line."""
-        body = (
-            '{"delete":{"_index":"idx","_id":"1"}}\n'
-            '{"delete":{"_index":"idx","_id":"2"}}\n'
-        )
+        body = '{"delete":{"_index":"idx","_id":"1"}}\n{"delete":{"_index":"idx","_id":"2"}}\n'
         assert parse_bulk_doc_count(body) == 2
 
     def test_malformed_lines_skipped(self):
         """Unparseable lines should not crash and not count."""
-        body = (
-            'not json at all\n'
-            '{"index":{"_index":"idx"}}\n{"x":1}\n'
-        )
+        body = 'not json at all\n{"index":{"_index":"idx"}}\n{"x":1}\n'
         assert parse_bulk_doc_count(body) == 1
 
     def test_blank_lines_ignored(self):
@@ -373,6 +410,7 @@ class TestParseBulkDocCount:
 # ---------------------------------------------------------------------------
 # Response body extraction
 # ---------------------------------------------------------------------------
+
 
 class TestParseHits:
     def test_standard_response(self):
@@ -430,6 +468,7 @@ class TestParseShardsTotalBulk:
 # docs_affected
 # ---------------------------------------------------------------------------
 
+
 class TestParseDocsAffected:
     def test_bulk(self):
         resp = {"items": [{"index": {}}, {"index": {}}, {"create": {}}]}
@@ -459,45 +498,86 @@ class TestParseDocsAffected:
 # Geo vertex counting
 # ---------------------------------------------------------------------------
 
+
 class TestParseGeoVertexCount:
     def test_triangle(self):
         """Simple polygon with 3 vertices."""
-        body = {"query": {"geo_shape": {"location": {"shape": {
-            "type": "polygon",
-            "coordinates": [[[0, 0], [1, 0], [0, 1]]],
-        }}}}}
+        body = {
+            "query": {
+                "geo_shape": {
+                    "location": {
+                        "shape": {
+                            "type": "polygon",
+                            "coordinates": [[[0, 0], [1, 0], [0, 1]]],
+                        }
+                    }
+                }
+            }
+        }
         assert parse_geo_vertex_count(body) == 3
 
     def test_rectangle(self):
-        body = {"query": {"geo_shape": {"location": {"shape": {
-            "type": "polygon",
-            "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]],
-        }}}}}
+        body = {
+            "query": {
+                "geo_shape": {
+                    "location": {
+                        "shape": {
+                            "type": "polygon",
+                            "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]],
+                        }
+                    }
+                }
+            }
+        }
         assert parse_geo_vertex_count(body) == 5
 
     def test_multipolygon(self):
         """Two polygons — vertices are summed."""
-        body = {"query": {"geo_shape": {"location": {"shape": {
-            "type": "multipolygon",
-            "coordinates": [
-                [[[0, 0], [1, 0], [0, 1]]],
-                [[[2, 2], [3, 2], [3, 3], [2, 3]]],
-            ],
-        }}}}}
+        body = {
+            "query": {
+                "geo_shape": {
+                    "location": {
+                        "shape": {
+                            "type": "multipolygon",
+                            "coordinates": [
+                                [[[0, 0], [1, 0], [0, 1]]],
+                                [[[2, 2], [3, 2], [3, 3], [2, 3]]],
+                            ],
+                        }
+                    }
+                }
+            }
+        }
         assert parse_geo_vertex_count(body) == 7
 
     def test_geo_polygon_clause(self):
         """geo_polygon is counted the same as geo_shape."""
-        body = {"query": {"geo_polygon": {"location": {"shape": {
-            "coordinates": [[[0, 0], [1, 0], [0, 1]]],
-        }}}}}
+        body = {
+            "query": {
+                "geo_polygon": {
+                    "location": {
+                        "shape": {
+                            "coordinates": [[[0, 0], [1, 0], [0, 1]]],
+                        }
+                    }
+                }
+            }
+        }
         assert parse_geo_vertex_count(body) == 3
 
     def test_empty_coordinates(self):
-        body = {"query": {"geo_shape": {"location": {"shape": {
-            "type": "polygon",
-            "coordinates": [],
-        }}}}}
+        body = {
+            "query": {
+                "geo_shape": {
+                    "location": {
+                        "shape": {
+                            "type": "polygon",
+                            "coordinates": [],
+                        }
+                    }
+                }
+            }
+        }
         assert parse_geo_vertex_count(body) == 0
 
     def test_no_query(self):
@@ -509,31 +589,67 @@ class TestParseGeoVertexCount:
 
     def test_nested_in_bool(self):
         """geo_shape inside a bool query is still found."""
-        body = {"query": {"bool": {"filter": [
-            {"geo_shape": {"location": {"shape": {
-                "type": "polygon",
-                "coordinates": [[[0, 0], [1, 0], [0, 1], [0, 0]]],
-            }}}},
-        ]}}}
+        body = {
+            "query": {
+                "bool": {
+                    "filter": [
+                        {
+                            "geo_shape": {
+                                "location": {
+                                    "shape": {
+                                        "type": "polygon",
+                                        "coordinates": [[[0, 0], [1, 0], [0, 1], [0, 0]]],
+                                    }
+                                }
+                            }
+                        },
+                    ]
+                }
+            }
+        }
         assert parse_geo_vertex_count(body) == 4
 
     def test_multiple_geo_clauses_summed(self):
         """Two geo_shape clauses in a bool — vertices are summed."""
-        body = {"query": {"bool": {"filter": [
-            {"geo_shape": {"loc1": {"shape": {
-                "coordinates": [[[0, 0], [1, 0], [0, 1]]],
-            }}}},
-            {"geo_shape": {"loc2": {"shape": {
-                "coordinates": [[[2, 2], [3, 2]]],
-            }}}},
-        ]}}}
+        body = {
+            "query": {
+                "bool": {
+                    "filter": [
+                        {
+                            "geo_shape": {
+                                "loc1": {
+                                    "shape": {
+                                        "coordinates": [[[0, 0], [1, 0], [0, 1]]],
+                                    }
+                                }
+                            }
+                        },
+                        {
+                            "geo_shape": {
+                                "loc2": {
+                                    "shape": {
+                                        "coordinates": [[[2, 2], [3, 2]]],
+                                    }
+                                }
+                            }
+                        },
+                    ]
+                }
+            }
+        }
         assert parse_geo_vertex_count(body) == 5
 
     def test_inline_shape_without_shape_key(self):
         """When field value has coordinates directly (no 'shape' wrapper)."""
-        body = {"query": {"geo_shape": {"location": {
-            "coordinates": [[[0, 0], [1, 0], [0, 1]]],
-        }}}}
+        body = {
+            "query": {
+                "geo_shape": {
+                    "location": {
+                        "coordinates": [[[0, 0], [1, 0], [0, 1]]],
+                    }
+                }
+            }
+        }
         assert parse_geo_vertex_count(body) == 3
 
 

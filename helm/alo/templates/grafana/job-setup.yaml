@@ -1,5 +1,5 @@
 {{- $gf := .Values.grafana.setup -}}
-{{- if and .Values.grafana.enabled $gf.enabled (or $gf.datasource $gf.dashboards) }}
+{{- if and .Values.grafana.enabled .Values.grafana.external.enabled $gf.enabled (or $gf.datasource $gf.dashboards) }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -46,7 +46,7 @@ spec:
             {{- if not $gf.dashboards }}
             - --no-dashboards
             {{- end }}
-            {{- if and $gf.dashboards (not (or .Values.gateway.exporter.enabled .Values.logstash.exporter.enabled)) }}
+            {{- if and $gf.dashboards (not (or .Values.gateway.enabled .Values.analyzer.enabled)) }}
             - --no-health-dashboard
             {{- end }}
             {{- with .Values.grafana.prometheusUrl }}

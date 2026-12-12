@@ -10,10 +10,17 @@ from ..stress import (
 )
 from ._models import RawFields, StressResult
 
-_QUERY_OPS: frozenset[str] = frozenset({
-    "_search", "_msearch", "_count", "_explain", "_validate",
-    "_update_by_query", "_delete_by_query",
-})
+_QUERY_OPS: frozenset[str] = frozenset(
+    {
+        "_search",
+        "_msearch",
+        "_count",
+        "_explain",
+        "_validate",
+        "_update_by_query",
+        "_delete_by_query",
+    }
+)
 
 
 def compute_stress(
@@ -32,8 +39,8 @@ def compute_stress(
         clause_counts["hits_lower_bound"] = int(hits_lower_bound)
         geo_vertex_count = parse_geo_vertex_count(raw.request_body)
         clause_counts["geo_vertex_count"] = geo_vertex_count
-        cost_indicators, stress_multiplier, indicator_multipliers = (
-            evaluate_cost_indicators(clause_counts)
+        cost_indicators, stress_multiplier, indicator_multipliers = evaluate_cost_indicators(
+            clause_counts
         )
     else:
         clause_counts = {k: 0 for k in _ALL_COUNT_FIELDS}
@@ -48,7 +55,10 @@ def compute_stress(
         bulk_doc_count=bulk_doc_count,
     )
     score, bonuses, components = calc_stress(
-        operation, ctx, stress_multiplier, clause_counts,
+        operation,
+        ctx,
+        stress_multiplier,
+        clause_counts,
     )
     return StressResult(
         clause_counts=clause_counts,

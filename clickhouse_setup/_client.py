@@ -24,20 +24,13 @@ def _env_bool(name: str) -> bool:
 
 @dataclass
 class ClickHouseConfig:
-    url: str = field(
-        default_factory=lambda: os.getenv("CLICKHOUSE_URL", "http://127.0.0.1:8123"))
-    user: str = field(
-        default_factory=lambda: os.getenv("CLICKHOUSE_USER", "default"))
-    password: str = field(
-        default_factory=lambda: os.getenv("CLICKHOUSE_PASSWORD", ""))
-    database: str = field(
-        default_factory=lambda: os.getenv("CLICKHOUSE_DATABASE", "alo"))
-    ca_cert: str = field(
-        default_factory=lambda: os.getenv("CLICKHOUSE_CA_CERT", ""))
-    insecure: bool = field(
-        default_factory=lambda: _env_bool("CLICKHOUSE_INSECURE"))
-    cluster: str = field(
-        default_factory=lambda: os.getenv("CLICKHOUSE_CLUSTER", ""))
+    url: str = field(default_factory=lambda: os.getenv("CLICKHOUSE_URL", "http://127.0.0.1:8123"))
+    user: str = field(default_factory=lambda: os.getenv("CLICKHOUSE_USER", "default"))
+    password: str = field(default_factory=lambda: os.getenv("CLICKHOUSE_PASSWORD", ""))
+    database: str = field(default_factory=lambda: os.getenv("CLICKHOUSE_DATABASE", "alo"))
+    ca_cert: str = field(default_factory=lambda: os.getenv("CLICKHOUSE_CA_CERT", ""))
+    insecure: bool = field(default_factory=lambda: _env_bool("CLICKHOUSE_INSECURE"))
+    cluster: str = field(default_factory=lambda: os.getenv("CLICKHOUSE_CLUSTER", ""))
 
 
 def _build_ssl_context(cfg: ClickHouseConfig) -> ssl.SSLContext | None:
@@ -68,8 +61,7 @@ def ping(cfg: ClickHouseConfig) -> bool:
     url = f"{cfg.url.rstrip('/')}/ping"
     req = Request(url, method="GET")
     try:
-        with urlopen(req, timeout=_HTTP_TIMEOUT,
-                     context=_build_ssl_context(cfg)) as resp:
+        with urlopen(req, timeout=_HTTP_TIMEOUT, context=_build_ssl_context(cfg)) as resp:
             return resp.status == 200
     except (HTTPError, URLError, OSError, TimeoutError):
         return False
@@ -86,8 +78,7 @@ def wait_clickhouse(cfg: ClickHouseConfig) -> None:
     sys.exit(1)
 
 
-def execute(cfg: ClickHouseConfig, sql: str,
-            *, use_database: bool = True) -> tuple[int, str]:
+def execute(cfg: ClickHouseConfig, sql: str, *, use_database: bool = True) -> tuple[int, str]:
     """Execute a single SQL/DDL statement against ClickHouse over HTTP.
 
     Returns (http_status, body). 200 means success. CH echoes errors in the
@@ -102,8 +93,7 @@ def execute(cfg: ClickHouseConfig, sql: str,
     data = sql.encode("utf-8")
     req = Request(url, data=data, headers=headers, method="POST")
     try:
-        with urlopen(req, timeout=_HTTP_TIMEOUT,
-                     context=_build_ssl_context(cfg)) as resp:
+        with urlopen(req, timeout=_HTTP_TIMEOUT, context=_build_ssl_context(cfg)) as resp:
             return resp.status, resp.read().decode("utf-8", errors="replace")
     except HTTPError as e:
         try:
@@ -115,8 +105,9 @@ def execute(cfg: ClickHouseConfig, sql: str,
         return 0, str(e)
 
 
-def execute_or_die(cfg: ClickHouseConfig, label: str, sql: str,
-                   *, use_database: bool = True) -> bool:
+def execute_or_die(
+    cfg: ClickHouseConfig, label: str, sql: str, *, use_database: bool = True
+) -> bool:
     """Run a DDL and print a status line. Returns success flag."""
     status, body = execute(cfg, sql, use_database=use_database)
     ok = status == 200

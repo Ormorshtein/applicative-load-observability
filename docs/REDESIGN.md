@@ -1,11 +1,24 @@
 # ALO v3 Redesign — From Logstash to Kafka
 
-> **Status:** proposal, approved in direction (2026-11-08). Not implemented yet.
+> **Status:** v3 implementation is present; local Compose pipeline checks and Helm chart
+> validation have passed. Local `capture off` vs. `strip` measurements are recorded in
+> [V3_PROGRESS.md](../V3_PROGRESS.md); `_msearch` p99 varied between repeated pairs, so
+> the latency gate is not considered reliably passed. On-prem SASL_SSL/SCRAM and the
+> intended load-environment benchmark remain open.
 > **Scope:** phase 1 only. Phase 2 (storing full content, e.g. in S3) is out of scope,
 > but the design keeps the door open for it.
 > **Implementing it with a coding agent:** see [v3-agent-prompts/](v3-agent-prompts/README.md) — one instruction file per model.
 > **Audience:** the people building and operating ALO. Read §1–§4 for the "what and why",
 > §5 for the gateway deep-dive (the part we are most worried about), §8 for how releases work.
+
+The v3 gateway → Kafka → analyzer → Kafka → ClickHouse path is implemented in the
+repository. Local Compose verification included large bulk stripping, `_msearch`
+fan-out, ClickHouse ingestion, malformed-message redaction, and a local
+SCRAM-SHA-256 broker. A local `off`/`strip` benchmark was also run after optimizing
+response scanning; its `_msearch` p99 results varied across repetitions. These checks
+do **not** substitute for the on-prem cluster test or the intended-environment latency
+gate. The chart and release artifacts are updated for v3.0.0, but that image release
+has not been published.
 
 ---
 
@@ -872,17 +885,17 @@ Phase 2 means optionally keeping full content (e.g. in S3) for deeper investigat
 
 Each step is one PR and is reviewable on its own.
 
-| # | Step | Contents | Done when |
+| # | Step | Contents | Status |
 |---|---|---|---|
-| **0** | **Gateway spike (go/no-go)** | Prototype `capture` + `strip` (bulk_summary only) + `lua-resty-kafka` (Kong fork) in the gateway image. Verify: SCRAM-SHA-256 against our on-prem cluster with our OpenResty version; `ngx.run_worker_thread` with `cjson` and `lua-ffi-zlib` inside the thread; the hardlink hand-off of spooled bodies. Benchmark: p50/p99 proxy latency with capture `off` vs. `strip`, under a mix of large bulks, large responses and `_msearch`. | The numbers are written down and the added p99 is **≤ 2 ms**. If SCRAM fails: switch to the Fluent Bit sidecar fallback (§5.7). **If the overhead is above 2 ms, we revisit before building anything else.** |
-| 1 | **Repo cleanup, part A** | Simplifications that don't depend on Kafka: one copy of each dashboard, stale-content fixes, decided deletions, tools reorganised, one CI script for GitHub and GitLab. Exact list in §10.1. | Every item in §10.1 part A is done; CI green; compose stack still runs end to end on the 2.x pipeline |
-| 2 | Event contract + analyzer parsers | `schema_version: 2`; summary-aware parsers (bulk summary, response head, `_msearch` windows, gzip head); golden fixtures; privacy backstop; still accepts raw. Pure Python. | Unit tests green on the fixtures |
-| 3 | Gateway | Lua modules, **one** `nginx.conf.template` in the image (the Helm copy is deleted, §10.1 B4), rule table from config, thread pool, budgets, degradation, Kafka producer, header allowlist + username in gateway, kill switch, metrics. busted + budget tests in CI. | CI gates from §8.3 green |
-| 4 | Analyzer transport | Kafka consumer/producer loop, at-least-once, `_msearch` fan-out, dead letters marked with `kind` on the results topic, `/health` + `/metrics`. | Integration test: gateway → Kafka → analyzer → Kafka |
-| 5 | ClickHouse | Kafka engine tables, materialized views, error stream → dead letter, `ON CLUSTER` schema mode for external clusters. | Records land in `alo_raw`; malformed messages land in `alo_dead_letter` |
-| 6 | Deployment | Compose (Kafka, no Logstash), Helm (`kafka:` block, rollout strategy, probes on, single-node in-chart ClickHouse), release workflow, Prometheus config, Stack Health dashboard. | `helm template` / `helm test` green; compose stack runs end to end |
-| 7 | Tests | Integration, resilience and challenge suites moved off Logstash. Latency regression job. | Full suite green |
-| 8 | **Repo cleanup, part B** + docs + release | Every removal that only becomes possible once the Kafka path exists (§10.1 part B). Then `ARCHITECTURE`, `HELM`, `README`, `CHANGELOG`, new `RATIONALE` section "Why Kafka now" (§13, Q7), and the decision log folded into RATIONALE. Version set to `3.0.0`. The human reviews, tags `v3.0.0`, and deletes this file, `docs/v3-agent-prompts/` and `V3_PROGRESS.md`. | Every item in §10.1 part B is done; ready to release |
+| **0** | **Gateway spike (go/no-go)** | SCRAM-SHA-256, worker-thread stripping, spooled-body handoff, and `off` vs. `strip` p50/p99 under large `_bulk`, responses, and `_msearch`. | Local SASL-SCRAM and benchmark runs completed; after response-scan optimization, bulk and large-response deltas were within 2 ms, but repeated `_msearch` p99 varied (+4.4 ms, then -1.0 ms). **On-prem SASL_SSL and the intended-environment ≤2 ms gate remain open.** |
+| 1 | **Repo cleanup, part A** | Dashboard source, stale-content fixes, tools reorganized, shared CI script. | Implemented; dashboard sync tests were added. |
+| 2 | Event contract + analyzer parsers | Schema v2, summary-aware parsers, fixtures, and privacy backstop. | Implemented and covered by focused unit tests. |
+| 3 | Gateway | Thread-pool stripping, budgets, degradation, Kafka producer, privacy allowlist, kill switch, metrics. | Implemented and locally smoke-tested; response scanning was optimized after the first large-response run. Local `_msearch` p99 varied; intended-environment and automated event-loop gates remain outstanding. |
+| 4 | Analyzer transport | Kafka consumer/producer, at-least-once offsets, `_msearch` fan-out, sanitized dead letters, health and metrics. | Implemented and exercised through the local pipeline. |
+| 5 | ClickHouse | Kafka engine, routing/error materialized views, and cluster-aware schema setup. | Implemented; local ingestion and malformed-message redaction verified. |
+| 6 | Deployment | Compose, Helm, release workflow, ServiceMonitors, and Stack Health dashboard. | Implemented. Compose pipeline verified; Helm lint and template rendering pass locally. |
+| 7 | Tests | Resilience/integration updates and latency regression coverage. | Resilience path updated; full unit suite passes. Manual local latency runs completed, but variable `_msearch` p99 and the missing intended-environment run leave the acceptance gate open. |
+| 8 | **Repo cleanup, part B** + docs + release | Remove remaining obsolete references, finalize docs, review and publish v3.0.0. | In progress. Docs were updated; remaining legacy docs/references and human release approval still need review. |
 
 ### 10.1 Repository simplification (steps 1 and 8)
 
@@ -1063,8 +1076,9 @@ has not been updated since the `shared/` refactor.
 
 ## 12. Open questions
 
-**None open.** Everything below is resolved (details in §13). Step 0 (§10) remains the
-technical go/no-go.
+The architecture decisions are resolved (details in §13). Operational acceptance is
+still open until the target Kafka cluster and load environment pass the checks listed
+in Step 0 (§10).
 
 - Topics: one shared on-prem Kafka cluster, two topics, created by hand before deployment.
   ALO creates nothing in Kafka.

@@ -17,15 +17,14 @@ from analyzer.record_builder import (
     _parse_content_length,
     _parse_json_field,
     _parse_upstream_response_time,
-    _truncate_body,
     build_record,
     extract_raw_fields,
     partial_error_record,
 )
 from analyzer.stress import _ALL_COUNT_FIELDS
 
-
 # ── Parse helpers ──────────────────────────────────────────────────────────
+
 
 class TestParseJsonField:
     def test_valid_json(self):
@@ -74,6 +73,7 @@ class TestParseContentLength:
 
 # ── extract_raw_fields ─────────────────────────────────────────────────────
 
+
 class TestExtractRawFields:
     def test_full_payload(self):
         payload = {
@@ -121,6 +121,7 @@ class TestExtractRawFields:
 
 # ── Structural sync ────────────────────────────────────────────────────────
 
+
 class TestClauseCountKeySync:
     def test_all_count_fields_have_output_mapping(self):
         assert set(_ALL_COUNT_FIELDS) == set(_CLAUSE_COUNT_OUTPUT_KEYS.keys())
@@ -132,11 +133,16 @@ class TestClauseCountKeySync:
     def test_stress_component_keys_count(self):
         # took, shards, hits, docs_affected, bonus → 5 component columns
         assert set(_STRESS_COMPONENT_KEYS) == {
-            "took", "shards", "hits", "docs_affected", "bonus",
+            "took",
+            "shards",
+            "hits",
+            "docs_affected",
+            "bonus",
         }
 
 
 # ── build_record (flat shape) ──────────────────────────────────────────────
+
 
 def _make_raw(**overrides: Any) -> RawFields:
     defaults = dict(
@@ -225,8 +231,12 @@ class TestBuildRecord:
         assert template["size"] == "?"
 
     def test_empty_body_empty_template(self):
-        raw = _make_raw(request_body={}, path="/myindex/_doc/123", method="PUT",
-                        response_body={"took": 1, "_shards": {"total": 1}})
+        raw = _make_raw(
+            request_body={},
+            path="/myindex/_doc/123",
+            method="PUT",
+            response_body={"took": 1, "_shards": {"total": 1}},
+        )
         rec = build_record(raw)
         assert rec["request_template"] == ""
 
@@ -252,10 +262,12 @@ class TestBuildRecord:
     def test_cost_indicators_for_script_query(self):
         raw = _make_raw(
             request_body={
-                "query": {"script_score": {
-                    "query": {"match_all": {}},
-                    "script": {"source": "doc['price'].value"},
-                }},
+                "query": {
+                    "script_score": {
+                        "query": {"match_all": {}},
+                        "script": {"source": "doc['price'].value"},
+                    }
+                },
                 "size": 10,
             },
         )
@@ -404,10 +416,12 @@ class TestBuildRecord:
     def test_multi_clause_bool_scores_higher(self):
         simple_raw = _make_raw()
         bool_body = {
-            "query": {"bool": {
-                "must": [{"match": {"f": "v"}} for _ in range(5)],
-                "filter": [{"term": {"f": "v"}} for _ in range(5)],
-            }},
+            "query": {
+                "bool": {
+                    "must": [{"match": {"f": "v"}} for _ in range(5)],
+                    "filter": [{"term": {"f": "v"}} for _ in range(5)],
+                }
+            },
             "size": 10,
         }
         complex_raw = _make_raw(request_body=bool_body)
@@ -477,10 +491,15 @@ class TestMsearchFanOut:
             path="/_msearch",
             request_body={},
             request_body_raw=ndjson,
-            response_body={"responses": [
-                {"took": 5, "hits": {"total": {"value": 1}, "hits": []},
-                 "_shards": {"total": 1}},
-            ]},
+            response_body={
+                "responses": [
+                    {
+                        "took": 5,
+                        "hits": {"total": {"value": 1}, "hits": []},
+                        "_shards": {"total": 1},
+                    },
+                ]
+            },
         )
         result = build_record(raw)
         assert "_msearch_records" in result
@@ -494,6 +513,7 @@ class TestMsearchFanOut:
 
 
 # ── partial_error_record ──────────────────────────────────────────────────
+
 
 class TestPartialErrorRecord:
     def test_basic(self):

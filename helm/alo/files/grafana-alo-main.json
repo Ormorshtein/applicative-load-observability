@@ -1085,7 +1085,7 @@
         "w": 24,
         "h": 8
       },
-      "description": "Total request count over time. Dashed series = hourly summary-index fallback (survives raw-data ILM expiry).",
+      "description": "Total request count over time. Dashed series = hourly `alo_summary` fallback (survives the raw-table TTL).",
       "targets": [
         {
           "datasource": {

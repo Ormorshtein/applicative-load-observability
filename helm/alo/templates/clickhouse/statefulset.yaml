@@ -48,6 +48,31 @@ spec:
             {{- end }}
             - name: CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT
               value: "1"
+            - name: CLICKHOUSE_KAFKA_SECURITY_PROTOCOL
+              value: {{ .Values.kafka.securityProtocol | quote }}
+            - name: CLICKHOUSE_KAFKA_SASL_MECHANISM
+              value: {{ .Values.kafka.saslMechanism | quote }}
+            {{- if eq (include "alo.kafkaAuthEnabled" .) "true" }}
+            - name: CLICKHOUSE_KAFKA_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "alo.kafkaAuthSecretName" . }}
+                  key: username
+            - name: CLICKHOUSE_KAFKA_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "alo.kafkaAuthSecretName" . }}
+                  key: password
+            {{- else }}
+            - name: CLICKHOUSE_KAFKA_USERNAME
+              value: ""
+            - name: CLICKHOUSE_KAFKA_PASSWORD
+              value: ""
+            {{- end }}
+            {{- if eq (include "alo.kafkaCaEnabled" .) "true" }}
+            - name: CLICKHOUSE_KAFKA_SSL_CA_LOCATION
+              value: /etc/ssl/kafka/ca.crt
+            {{- end }}
           ports:
             - name: http
               containerPort: 8123
@@ -80,6 +105,11 @@ spec:
               mountPath: /etc/clickhouse-server/config.d
             - name: users-d
               mountPath: /etc/clickhouse-server/users.d
+            {{- if eq (include "alo.kafkaCaEnabled" .) "true" }}
+            - name: kafka-ca
+              mountPath: /etc/ssl/kafka
+              readOnly: true
+            {{- end }}
       volumes:
         - name: config-d
           configMap:
@@ -95,12 +125,22 @@ spec:
               - key: 02-prometheus.xml
                 path: 02-prometheus.xml
               {{- end }}
+              - key: 03-kafka.xml
+                path: 03-kafka.xml
         - name: users-d
           configMap:
             name: {{ include "alo.fullname" . }}-clickhouse-config
             items:
               - key: users.xml
                 path: users.xml
+        {{- if eq (include "alo.kafkaCaEnabled" .) "true" }}
+        - name: kafka-ca
+          secret:
+            secretName: {{ include "alo.kafkaCaSecretName" . }}
+            items:
+              - key: ca.crt
+                path: ca.crt
+        {{- end }}
       {{- include "alo.scheduling" .Values.clickhouse | nindent 6 }}
   {{- if .Values.clickhouse.persistence.enabled }}
   volumeClaimTemplates:

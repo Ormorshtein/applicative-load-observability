@@ -1,6 +1,6 @@
 """Unit tests for grafana/_dashboards.py — dashboard variable SQL builder."""
 
-from grafana._dashboards import _make_query_var, _SUMMARY_COLUMNS
+from grafana._dashboards import _SUMMARY_COLUMNS, _make_query_var
 
 
 class TestQueryVariables:
@@ -25,8 +25,7 @@ class TestQueryVariables:
             assert "GROUP BY v" in sql
 
     def test_array_column_still_unnests_via_arrayjoin(self):
-        var = _make_query_var("cost_indicator", "Cost Indicator",
-                              "stress_cost_indicator_names")
+        var = _make_query_var("cost_indicator", "Cost Indicator", "stress_cost_indicator_names")
         sql = var["query"]["rawSql"]
         assert "arrayJoin(" in sql
         assert "GROUP BY v" in sql

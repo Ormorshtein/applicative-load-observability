@@ -7,7 +7,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "clusterName": { "type": "string", "minLength": 1 },
+        "clusterName": { "type": "string" },
         "observabilityIndex": { "type": "string", "minLength": 1 }
       },
       "required": ["clusterName"]
@@ -40,7 +40,7 @@
     "clickhouse": {
       "type": "object",
       "additionalProperties": false,
-      "description": "ClickHouse analytics sink (replaces v1's Elasticsearch sink).",
+      "description": "ClickHouse analytics sink.",
       "properties": {
         "enabled": { "type": "boolean" },
         "database": { "type": "string", "minLength": 1 },
@@ -148,60 +148,37 @@
         "podAnnotations": { "$ref": "#/$defs/annotations" }
       }
     },
-    "logstash": {
+    "kafka": {
       "type": "object",
       "additionalProperties": false,
+      "description": "External Kafka transport for gateway events, analyzer results, and ClickHouse ingestion.",
       "properties": {
-        "external": { "$ref": "#/$defs/external" },
-        "image": { "$ref": "#/$defs/image" },
-        "replicas": { "type": "integer", "minimum": 1 },
-        "resources": { "$ref": "#/$defs/resources" },
-        "service": {
+        "brokers": { "type": "string", "minLength": 1 },
+        "eventsTopic": { "type": "string", "minLength": 1 },
+        "resultsTopic": { "type": "string", "minLength": 1 },
+        "groupId": { "type": "string", "minLength": 1 },
+        "clickhouseGroupId": { "type": "string", "minLength": 1 },
+        "securityProtocol": { "type": "string", "enum": ["PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL"] },
+        "saslMechanism": { "type": "string", "enum": ["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"] },
+        "auth": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "httpPort":       { "type": "integer", "minimum": 1, "maximum": 65535 },
-            "monitoringPort": { "type": "integer", "minimum": 1, "maximum": 65535 }
+            "enabled": { "type": "boolean" },
+            "username": { "type": "string" },
+            "password": { "type": "string" },
+            "existingSecret": { "type": "string" }
           }
         },
-        "pipeline": {
+        "tls": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "workers":    { "type": "integer", "minimum": 1 },
-            "batchSize":  { "type": "integer", "minimum": 1 },
-            "batchDelay": { "type": "integer", "minimum": 0 }
+            "caCert": { "type": "string" },
+            "caCertSecret": { "type": "string" },
+            "verify": { "type": "boolean" }
           }
-        },
-        "queue": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "type":     { "type": "string", "enum": ["memory", "persisted"] },
-            "maxBytes": { "type": "string" }
-          }
-        },
-        "javaOpts": { "type": "string", "description": "LS_JAVA_OPTS env passed to the logstash container (heap sizing etc.)." },
-        "extraEnv": { "type": "array", "description": "Extra env entries appended to the logstash container." },
-        "clickhouseOutput": {
-          "type": "object",
-          "additionalProperties": false,
-          "description": "Tunables passed to logstash-output-clickhouse for both raw and dead-letter routes.",
-          "properties": {
-            "flushSize":            { "type": "integer", "minimum": 1 },
-            "deadLetterFlushSize":  { "type": "integer", "minimum": 1 },
-            "idleFlushTime":        { "type": "integer", "minimum": 1 },
-            "automaticRetries":     { "type": "integer", "minimum": 0 },
-            "poolMax":              { "type": "integer", "minimum": 1 },
-            "chSettings":           { "type": "string" }
-          }
-        },
-        "exporter": { "$ref": "#/$defs/exporter" },
-        "nodeSelector": { "$ref": "#/$defs/nodeSelector" },
-        "tolerations":  { "$ref": "#/$defs/tolerations" },
-        "affinity":     { "$ref": "#/$defs/affinity" },
-        "podAnnotations": { "$ref": "#/$defs/annotations" },
-        "pdb":          { "$ref": "#/$defs/pdb" }
+        }
       }
     },
     "analyzer": {

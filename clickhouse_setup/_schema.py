@@ -18,7 +18,7 @@ local/Distributed pair:
 * ``<name>`` — ``Distributed`` engine in front, fanning writes/reads across
   shards using ``cityHash64(cluster_name, request_operation)``.
 
-Clients (Logstash, analyzer, Grafana) always reference the unsuffixed
+Clients (analyzer, Grafana) always reference the unsuffixed
 names. In single-node mode they are the actual tables; in cluster mode
 they are the Distributed front. The client code path stays uniform.
 
@@ -38,27 +38,27 @@ from dataclasses import dataclass, field
 class TableSettings:
     """User-tunable retention and topology knobs."""
 
-    database:                 str  = field(default_factory=lambda: os.getenv("CLICKHOUSE_DATABASE", "alo"))
-    raw_retention_days:       int  = 3
-    summary_retention_days:   int  = 120
-    raw_partition_by:         str  = "toYYYYMMDD(timestamp)"
-    summary_partition_by:     str  = "toYYYYMM(time_bucket)"
+    database: str = field(default_factory=lambda: os.getenv("CLICKHOUSE_DATABASE", "alo"))
+    raw_retention_days: int = 3
+    summary_retention_days: int = 120
+    raw_partition_by: str = "toYYYYMMDD(timestamp)"
+    summary_partition_by: str = "toYYYYMM(time_bucket)"
 
-    cluster_enabled:          bool = False
-    cluster_name:             str  = "alo_cluster"
-    sharding_key:             str  = "cityHash64(cluster_name, request_operation)"
+    cluster_enabled: bool = False
+    cluster_name: str = "alo_cluster"
+    sharding_key: str = "cityHash64(cluster_name, request_operation)"
 
     # Full TTL expression overrides. Empty => fall back to
     # ``INTERVAL {retention_days} DAY DELETE``. Accept any clause CH parses,
     # including storage-tier moves like
     # ``timestamp + INTERVAL 1 DAY TO VOLUME 'warm', timestamp + INTERVAL 7 DAY DELETE``.
-    raw_ttl_clause:           str  = ""
-    summary_ttl_clause:       str  = ""
+    raw_ttl_clause: str = ""
+    summary_ttl_clause: str = ""
 
     # Extra ``SETTINGS k = v`` pairs merged into each MergeTree-family table.
     # Useful for ``storage_policy``, ``index_granularity``, ``merge_with_ttl_timeout``.
-    raw_extra_settings:       dict[str, str] = field(default_factory=dict)
-    summary_extra_settings:   dict[str, str] = field(default_factory=dict)
+    raw_extra_settings: dict[str, str] = field(default_factory=dict)
+    summary_extra_settings: dict[str, str] = field(default_factory=dict)
 
     # When False, alo_summary_mv drops rows whose request_operation didn't
     # parse into a known operation ('unknown'). Default True (include them)
@@ -71,137 +71,129 @@ class TableSettings:
 # Order matters: the table is created in this order, which matches the
 # flattened ``ObservabilityRecord`` emitted by ``analyzer/record_builder.py``.
 _RAW_COLUMNS: list[tuple[str, str]] = [
-    ("timestamp",                            "DateTime64(3, 'UTC')"),
-
-    ("identity_username",                    "LowCardinality(String)"),
-    ("identity_applicative_provider",        "LowCardinality(String)"),
-    ("identity_user_agent",                  "LowCardinality(String)"),
-    ("identity_client_host",                 "LowCardinality(String)"),
-    ("identity_labels",                      "Map(String, String)"),
-
-    ("request_method",                       "LowCardinality(String)"),
-    ("request_path",                         "String"),
-    ("request_operation",                    "LowCardinality(String)"),
-    ("request_target",                       "LowCardinality(String)"),
-    ("request_template",                     "String"),
-    ("request_body",                         "String CODEC(ZSTD(3))"),
-    ("request_body_truncated",               "UInt8"),
-    ("request_size_bytes",                   "UInt32"),
-    ("request_size",                         "UInt32"),
-    ("request_geo_vertex_count",             "UInt32"),
-    ("request_bulk_doc_count",               "UInt32"),
-
-    ("response_status",                      "UInt16"),
-    ("response_es_took_ms",                  "Float32"),
-    ("response_gateway_took_ms",             "Float32"),
-    ("response_hits",                        "UInt64"),
-    ("response_shards_total",                "UInt32"),
-    ("response_docs_affected",               "UInt64"),
-    ("response_size_bytes",                  "UInt32"),
-
-    ("clause_counts_bool",                   "UInt16"),
-    ("clause_counts_bool_must",              "UInt16"),
-    ("clause_counts_bool_should",            "UInt16"),
-    ("clause_counts_bool_filter",            "UInt16"),
-    ("clause_counts_bool_must_not",          "UInt16"),
-    ("clause_counts_terms_values",           "UInt32"),
-    ("clause_counts_knn",                    "UInt16"),
-    ("clause_counts_fuzzy",                  "UInt16"),
-    ("clause_counts_geo_bbox",               "UInt16"),
-    ("clause_counts_geo_distance",           "UInt16"),
-    ("clause_counts_geo_shape",              "UInt16"),
-    ("clause_counts_agg",                    "UInt16"),
-    ("clause_counts_wildcard",               "UInt16"),
-    ("clause_counts_nested",                 "UInt16"),
-    ("clause_counts_runtime_mapping",        "UInt16"),
-    ("clause_counts_script",                 "UInt16"),
-
-    ("cost_indicators_has_script",           "UInt8"),
-    ("cost_indicators_has_runtime_mapping",  "UInt8"),
-    ("cost_indicators_has_wildcard",         "UInt8"),
-    ("cost_indicators_has_nested",           "UInt8"),
-    ("cost_indicators_has_fuzzy",            "UInt8"),
-    ("cost_indicators_has_geo",              "UInt8"),
-    ("cost_indicators_has_knn",              "UInt8"),
-    ("cost_indicators_excessive_bool",       "UInt8"),
-    ("cost_indicators_large_terms_list",     "UInt8"),
-    ("cost_indicators_deep_aggs",            "UInt8"),
-    ("cost_indicators_unbound_hits",         "UInt8"),
-
-    ("stress_score",                         "Float32"),
-    ("stress_base",                          "Float32"),
-    ("stress_multiplier",                    "Float32"),
-    ("stress_components_took",               "Float32"),
-    ("stress_components_shards",             "Float32"),
-    ("stress_components_hits",               "Float32"),
-    ("stress_components_docs_affected",      "Float32"),
-    ("stress_components_bulk_doc_count",     "Float32"),
-    ("stress_components_bonus",              "Float32"),
-    ("stress_cost_indicator_count",          "UInt16"),
-    ("stress_cost_indicator_names",          "Array(LowCardinality(String))"),
-    ("stress_cost_indicator_multipliers",    "Map(LowCardinality(String), Float64)"),
-    ("stress_bonuses",                       "Map(LowCardinality(String), Float64)"),
-
-    ("msearch_request_id",                   "String"),
-    ("msearch_batch_size",                   "UInt16"),
-    ("msearch_sub_query_index",              "UInt16"),
-
-    ("cluster_name",                         "LowCardinality(String)"),
+    ("timestamp", "DateTime64(3, 'UTC')"),
+    ("identity_username", "LowCardinality(String)"),
+    ("identity_applicative_provider", "LowCardinality(String)"),
+    ("identity_user_agent", "LowCardinality(String)"),
+    ("identity_client_host", "LowCardinality(String)"),
+    ("identity_labels", "Map(String, String)"),
+    ("request_method", "LowCardinality(String)"),
+    ("request_path", "String"),
+    ("request_operation", "LowCardinality(String)"),
+    ("request_target", "LowCardinality(String)"),
+    ("request_template", "String"),
+    ("request_body", "String CODEC(ZSTD(3))"),
+    ("request_body_truncated", "UInt8"),
+    ("request_size_bytes", "UInt32"),
+    ("request_size", "UInt32"),
+    ("request_geo_vertex_count", "UInt32"),
+    ("request_bulk_doc_count", "UInt32"),
+    ("response_status", "UInt16"),
+    ("response_es_took_ms", "Float32"),
+    ("response_gateway_took_ms", "Float32"),
+    ("response_hits", "UInt64"),
+    ("response_shards_total", "UInt32"),
+    ("response_docs_affected", "UInt64"),
+    ("response_size_bytes", "UInt32"),
+    ("clause_counts_bool", "UInt16"),
+    ("clause_counts_bool_must", "UInt16"),
+    ("clause_counts_bool_should", "UInt16"),
+    ("clause_counts_bool_filter", "UInt16"),
+    ("clause_counts_bool_must_not", "UInt16"),
+    ("clause_counts_terms_values", "UInt32"),
+    ("clause_counts_knn", "UInt16"),
+    ("clause_counts_fuzzy", "UInt16"),
+    ("clause_counts_geo_bbox", "UInt16"),
+    ("clause_counts_geo_distance", "UInt16"),
+    ("clause_counts_geo_shape", "UInt16"),
+    ("clause_counts_agg", "UInt16"),
+    ("clause_counts_wildcard", "UInt16"),
+    ("clause_counts_nested", "UInt16"),
+    ("clause_counts_runtime_mapping", "UInt16"),
+    ("clause_counts_script", "UInt16"),
+    ("cost_indicators_has_script", "UInt8"),
+    ("cost_indicators_has_runtime_mapping", "UInt8"),
+    ("cost_indicators_has_wildcard", "UInt8"),
+    ("cost_indicators_has_nested", "UInt8"),
+    ("cost_indicators_has_fuzzy", "UInt8"),
+    ("cost_indicators_has_geo", "UInt8"),
+    ("cost_indicators_has_knn", "UInt8"),
+    ("cost_indicators_excessive_bool", "UInt8"),
+    ("cost_indicators_large_terms_list", "UInt8"),
+    ("cost_indicators_deep_aggs", "UInt8"),
+    ("cost_indicators_unbound_hits", "UInt8"),
+    ("stress_score", "Float32"),
+    ("stress_base", "Float32"),
+    ("stress_multiplier", "Float32"),
+    ("stress_components_took", "Float32"),
+    ("stress_components_shards", "Float32"),
+    ("stress_components_hits", "Float32"),
+    ("stress_components_docs_affected", "Float32"),
+    ("stress_components_bulk_doc_count", "Float32"),
+    ("stress_components_bonus", "Float32"),
+    ("stress_cost_indicator_count", "UInt16"),
+    ("stress_cost_indicator_names", "Array(LowCardinality(String))"),
+    ("stress_cost_indicator_multipliers", "Map(LowCardinality(String), Float64)"),
+    ("stress_bonuses", "Map(LowCardinality(String), Float64)"),
+    ("msearch_request_id", "String"),
+    ("msearch_batch_size", "UInt16"),
+    ("msearch_sub_query_index", "UInt16"),
+    ("cluster_name", "LowCardinality(String)"),
 ]
 
 
-_RAW_ORDER_BY = ("cluster_name", "request_operation",
-                 "identity_applicative_provider", "timestamp")
+_RAW_ORDER_BY = ("cluster_name", "request_operation", "identity_applicative_provider", "timestamp")
 
 _SUMMARY_DIMENSIONS: list[tuple[str, str]] = [
-    ("time_bucket",                    "DateTime"),
-    ("request_template",               "String"),
-    ("request_operation",              "LowCardinality(String)"),
-    ("identity_applicative_provider",  "LowCardinality(String)"),
-    ("request_target",                 "LowCardinality(String)"),
-    ("cluster_name",                   "LowCardinality(String)"),
+    ("time_bucket", "DateTime"),
+    ("request_template", "String"),
+    ("request_operation", "LowCardinality(String)"),
+    ("identity_applicative_provider", "LowCardinality(String)"),
+    ("request_target", "LowCardinality(String)"),
+    ("cluster_name", "LowCardinality(String)"),
 ]
 
 # (column_name, agg_function, input_type) — drives both summary table and MV.
 _SUMMARY_AGGS: list[tuple[str, str, str]] = [
-    ("count_state",                     "count",                       ""),
-    ("sum_score_state",                 "sum",                         "Float32"),
-    ("avg_score_state",                 "avg",                         "Float32"),
-    ("avg_base_state",                  "avg",                         "Float32"),
-    ("avg_multiplier_state",            "avg",                         "Float32"),
-    ("avg_cost_indicator_count_state",  "avg",                         "UInt16"),
-    ("avg_es_took_ms_state",            "avg",                         "Float32"),
-    ("avg_gateway_took_ms_state",       "avg",                         "Float32"),
-    ("avg_hits_state",                  "avg",                         "UInt64"),
-    ("avg_shards_total_state",          "avg",                         "UInt32"),
-    ("avg_docs_affected_state",         "avg",                         "UInt64"),
-    ("avg_request_size_bytes_state",    "avg",                         "UInt32"),
-    ("pct_es_took_ms_state",            "quantiles(0.5, 0.95, 0.99)",  "Float32"),
-    ("pct_gateway_took_ms_state",       "quantiles(0.5, 0.95, 0.99)",  "Float32"),
-    ("pct_score_state",                 "quantiles(0.5, 0.95, 0.99)",  "Float32"),
+    ("count_state", "count", ""),
+    ("sum_score_state", "sum", "Float32"),
+    ("avg_score_state", "avg", "Float32"),
+    ("avg_base_state", "avg", "Float32"),
+    ("avg_multiplier_state", "avg", "Float32"),
+    ("avg_cost_indicator_count_state", "avg", "UInt16"),
+    ("avg_es_took_ms_state", "avg", "Float32"),
+    ("avg_gateway_took_ms_state", "avg", "Float32"),
+    ("avg_hits_state", "avg", "UInt64"),
+    ("avg_shards_total_state", "avg", "UInt32"),
+    ("avg_docs_affected_state", "avg", "UInt64"),
+    ("avg_request_size_bytes_state", "avg", "UInt32"),
+    ("pct_es_took_ms_state", "quantiles(0.5, 0.95, 0.99)", "Float32"),
+    ("pct_gateway_took_ms_state", "quantiles(0.5, 0.95, 0.99)", "Float32"),
+    ("pct_score_state", "quantiles(0.5, 0.95, 0.99)", "Float32"),
 ]
 
 # Source columns each MV aggregation pulls from ``alo_raw``.
 _MV_SOURCE: dict[str, str] = {
-    "count_state":                    "",
-    "sum_score_state":                "stress_score",
-    "avg_score_state":                "stress_score",
-    "avg_base_state":                 "stress_base",
-    "avg_multiplier_state":           "stress_multiplier",
+    "count_state": "",
+    "sum_score_state": "stress_score",
+    "avg_score_state": "stress_score",
+    "avg_base_state": "stress_base",
+    "avg_multiplier_state": "stress_multiplier",
     "avg_cost_indicator_count_state": "stress_cost_indicator_count",
-    "avg_es_took_ms_state":           "response_es_took_ms",
-    "avg_gateway_took_ms_state":      "response_gateway_took_ms",
-    "avg_hits_state":                 "response_hits",
-    "avg_shards_total_state":         "response_shards_total",
-    "avg_docs_affected_state":        "response_docs_affected",
-    "avg_request_size_bytes_state":   "request_size_bytes",
-    "pct_es_took_ms_state":           "response_es_took_ms",
-    "pct_gateway_took_ms_state":      "response_gateway_took_ms",
-    "pct_score_state":                "stress_score",
+    "avg_es_took_ms_state": "response_es_took_ms",
+    "avg_gateway_took_ms_state": "response_gateway_took_ms",
+    "avg_hits_state": "response_hits",
+    "avg_shards_total_state": "response_shards_total",
+    "avg_docs_affected_state": "response_docs_affected",
+    "avg_request_size_bytes_state": "request_size_bytes",
+    "pct_es_took_ms_state": "response_es_took_ms",
+    "pct_gateway_took_ms_state": "response_gateway_took_ms",
+    "pct_score_state": "stress_score",
 }
 
 
 # ── DDL helpers ────────────────────────────────────────────────────────────
+
 
 def _local_suffix(s: TableSettings, name: str) -> str:
     return f"{name}_local" if s.cluster_enabled else name
@@ -229,8 +221,10 @@ def _format_columns(columns: Iterable[tuple[str, str]]) -> str:
 
 def _ttl_line(ttl_clause: str, retention_days: int, ts_col: str) -> str:
     """Render ``TTL ...`` line. Override wins; else generate basic DELETE clause."""
-    body = ttl_clause.strip() if ttl_clause else (
-        f"toDateTime({ts_col}) + INTERVAL {retention_days} DAY DELETE"
+    body = (
+        ttl_clause.strip()
+        if ttl_clause
+        else (f"toDateTime({ts_col}) + INTERVAL {retention_days} DAY DELETE")
     )
     return f"TTL {body}"
 
@@ -255,6 +249,7 @@ def _summary_state_columns(s: TableSettings) -> list[tuple[str, str]]:
 
 
 # ── DDL builders ───────────────────────────────────────────────────────────
+
 
 def database_ddl(s: TableSettings) -> str:
     return f"CREATE DATABASE IF NOT EXISTS {s.database}{_on_cluster(s)}"
@@ -287,15 +282,17 @@ def raw_distributed_ddl(s: TableSettings) -> str | None:
 def dead_letter_table_ddl(s: TableSettings) -> str:
     table = _local_suffix(s, "alo_dead_letter")
     engine = _dead_letter_engine(s, table)
-    columns = _format_columns([
-        ("timestamp",      "DateTime64(3, 'UTC') DEFAULT now64(3)"),
-        ("cluster_name",   "LowCardinality(String)"),
-        ("error",          "String"),
-        ("raw",            "String CODEC(ZSTD(3))"),
-        ("request_path",   "String"),
-        ("request_method", "LowCardinality(String)"),
-        ("request_body",   "String CODEC(ZSTD(3))"),
-    ])
+    columns = _format_columns(
+        [
+            ("timestamp", "DateTime64(3, 'UTC') DEFAULT now64(3)"),
+            ("cluster_name", "LowCardinality(String)"),
+            ("error", "String"),
+            ("raw", "String CODEC(ZSTD(3))"),
+            ("request_path", "String"),
+            ("request_method", "LowCardinality(String)"),
+            ("request_body", "String CODEC(ZSTD(3))"),
+        ]
+    )
     ttl = _ttl_line(s.raw_ttl_clause, s.raw_retention_days, "timestamp")
     return (
         f"CREATE TABLE IF NOT EXISTS {s.database}.{table}{_on_cluster(s)}\n"
@@ -311,8 +308,7 @@ def dead_letter_distributed_ddl(s: TableSettings) -> str | None:
     if not s.cluster_enabled:
         return None
     # Dead-letter lacks request_operation; cannot reuse raw's sharding key.
-    return _distributed_ddl(s, "alo_dead_letter",
-                            sharding_key="cityHash64(cluster_name)")
+    return _distributed_ddl(s, "alo_dead_letter", sharding_key="cityHash64(cluster_name)")
 
 
 def summary_table_ddl(s: TableSettings) -> str:
@@ -356,7 +352,7 @@ def summary_mv_ddl(s: TableSettings) -> str:
             select_parts.append(f"countState() AS {name}")
         elif agg.startswith("quantiles"):
             # quantiles(0.5, 0.95, 0.99) → quantilesState(0.5, 0.95, 0.99)(col)
-            params = agg[len("quantiles"):]
+            params = agg[len("quantiles") :]
             select_parts.append(f"quantilesState{params}({source_col}) AS {name}")
         else:
             select_parts.append(f"{agg}State({source_col}) AS {name}")
@@ -364,8 +360,7 @@ def summary_mv_ddl(s: TableSettings) -> str:
     select_sql = ",\n    ".join(select_parts)
     group_by = ", ".join(name for name, _ in _SUMMARY_DIMENSIONS)
     where_clause = (
-        "" if s.summary_include_unknown_operation
-        else "WHERE request_operation != 'unknown'\n"
+        "" if s.summary_include_unknown_operation else "WHERE request_operation != 'unknown'\n"
     )
     return (
         f"CREATE MATERIALIZED VIEW IF NOT EXISTS "
@@ -379,6 +374,7 @@ def summary_mv_ddl(s: TableSettings) -> str:
 
 
 # ── Engine selection ──────────────────────────────────────────────────────
+
 
 def _raw_engine(s: TableSettings, table: str) -> str:
     if not s.cluster_enabled:
@@ -398,8 +394,7 @@ def _summary_engine(s: TableSettings, table: str) -> str:
     return f"ReplicatedAggregatingMergeTree({path}, '{{replica}}')"
 
 
-def _distributed_ddl(s: TableSettings, base: str,
-                     sharding_key: str | None = None) -> str:
+def _distributed_ddl(s: TableSettings, base: str, sharding_key: str | None = None) -> str:
     key = sharding_key if sharding_key is not None else s.sharding_key
     return (
         f"CREATE TABLE IF NOT EXISTS {s.database}.{base}{_on_cluster(s)}\n"
@@ -413,9 +408,9 @@ def _distributed_ddl(s: TableSettings, base: str,
 # Columns added after v2.0.0 initial release. Each entry:
 #   (label_suffix, column_name, ch_type, default_value)
 _RAW_COLUMN_ADDITIONS: list[tuple[str, str, str, str]] = [
-    ("request_bulk_doc_count",           "request_bulk_doc_count",           "UInt32",  "0"),
+    ("request_bulk_doc_count", "request_bulk_doc_count", "UInt32", "0"),
     ("stress_components_bulk_doc_count", "stress_components_bulk_doc_count", "Float32", "0"),
-    ("request_body_truncated",           "request_body_truncated",           "UInt8",   "0"),
+    ("request_body_truncated", "request_body_truncated", "UInt8", "0"),
 ]
 
 
@@ -444,11 +439,23 @@ def raw_table_column_additions_ddl(s: TableSettings) -> list[tuple[str, str]]:
 # exact predicates _wildcard_predicate emits in grafana/_dashboards.py.
 # Each entry: (label_suffix, index_name, column_expr, index_type, granularity)
 _RAW_INDEX_ADDITIONS: list[tuple[str, str, str, str, int]] = [
-    ("identity_username",         "idx_identity_username",         "identity_username",           "bloom_filter(0.01)", 4),
-    ("identity_client_host",      "idx_identity_client_host",      "identity_client_host",         "bloom_filter(0.01)", 4),
-    ("request_target",            "idx_request_target",            "request_target",               "bloom_filter(0.01)", 4),
-    ("request_template",          "idx_request_template",          "request_template",             "bloom_filter(0.01)", 4),
-    ("stress_cost_indicator_names", "idx_stress_cost_indicator_names", "stress_cost_indicator_names", "bloom_filter(0.01)", 4),
+    ("identity_username", "idx_identity_username", "identity_username", "bloom_filter(0.01)", 4),
+    (
+        "identity_client_host",
+        "idx_identity_client_host",
+        "identity_client_host",
+        "bloom_filter(0.01)",
+        4,
+    ),
+    ("request_target", "idx_request_target", "request_target", "bloom_filter(0.01)", 4),
+    ("request_template", "idx_request_template", "request_template", "bloom_filter(0.01)", 4),
+    (
+        "stress_cost_indicator_names",
+        "idx_stress_cost_indicator_names",
+        "stress_cost_indicator_names",
+        "bloom_filter(0.01)",
+        4,
+    ),
 ]
 
 
@@ -473,17 +480,18 @@ def raw_table_index_additions_ddl(s: TableSettings) -> list[tuple[str, str]]:
 
 # ── Public DDL plan ───────────────────────────────────────────────────────
 
+
 def all_ddl(s: TableSettings) -> list[tuple[str, str]]:
     """Return labelled DDL statements in execution order."""
     plan: list[tuple[str, str | None]] = [
-        ("database",              database_ddl(s)),
-        ("alo_raw_local",         raw_table_ddl(s)),
-        ("alo_raw",               raw_distributed_ddl(s)),
+        ("database", database_ddl(s)),
+        ("alo_raw_local", raw_table_ddl(s)),
+        ("alo_raw", raw_distributed_ddl(s)),
         ("alo_dead_letter_local", dead_letter_table_ddl(s)),
-        ("alo_dead_letter",       dead_letter_distributed_ddl(s)),
-        ("alo_summary_local",     summary_table_ddl(s)),
-        ("alo_summary",           summary_distributed_ddl(s)),
-        ("alo_summary_mv",        summary_mv_ddl(s)),
+        ("alo_dead_letter", dead_letter_distributed_ddl(s)),
+        ("alo_summary_local", summary_table_ddl(s)),
+        ("alo_summary", summary_distributed_ddl(s)),
+        ("alo_summary_mv", summary_mv_ddl(s)),
     ]
     base = [(label, ddl) for label, ddl in plan if ddl]
     return base + raw_table_column_additions_ddl(s) + raw_table_index_additions_ddl(s)
