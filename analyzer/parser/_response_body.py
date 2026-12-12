@@ -3,7 +3,7 @@
 from collections.abc import Callable
 
 _DOCS_AFFECTED_EXTRACTORS: list[tuple[str, Callable[[dict], int]]] = [
-    ("_bulk",            lambda response_body: len(response_body.get("items", []))),
+    ("_bulk", lambda response_body: len(response_body.get("items", []))),
     ("_update_by_query", lambda response_body: response_body.get("updated", 0)),
     ("_delete_by_query", lambda response_body: response_body.get("deleted", 0)),
 ]

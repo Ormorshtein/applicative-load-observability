@@ -1,5 +1,6 @@
 {{- if .Values.gateway.enabled }}
 {{- if .Values.serviceMonitors.enabled }}
+{{- $clusterLabel := .Values.serviceMonitors.clusterLabel | default .Values.global.clusterName }}
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
@@ -18,7 +19,7 @@ spec:
     - port: lua-metrics
       path: /metrics
       interval: {{ .Values.serviceMonitors.interval }}
-      {{- with .Values.serviceMonitors.clusterLabel }}
+      {{- with $clusterLabel }}
       relabelings:
         - targetLabel: cluster
           replacement: {{ . | quote }}
@@ -26,7 +27,7 @@ spec:
     {{- if .Values.gateway.exporter.enabled }}
     - port: metrics
       interval: {{ .Values.serviceMonitors.interval }}
-      {{- with .Values.serviceMonitors.clusterLabel }}
+      {{- with $clusterLabel }}
       relabelings:
         - targetLabel: cluster
           replacement: {{ . | quote }}

@@ -98,7 +98,7 @@
         "w": 24,
         "h": 8
       },
-      "description": "Request rate over time, broken down by operation. Dashed series = hourly summary-index fallback (survives raw-data ILM expiry).",
+      "description": "Request rate over time, broken down by operation. Dashed series = hourly summary-index fallback (survives the raw-table TTL).",
       "targets": [
         {
           "datasource": {
@@ -180,7 +180,7 @@
         "w": 24,
         "h": 8
       },
-      "description": "Request rate over time, broken down by application. Dashed series = hourly summary-index fallback (survives raw-data ILM expiry).",
+      "description": "Request rate over time, broken down by application. Dashed series = hourly summary-index fallback (survives the raw-table TTL).",
       "targets": [
         {
           "datasource": {
@@ -262,7 +262,7 @@
         "w": 24,
         "h": 8
       },
-      "description": "Request rate over time, broken down by target index. Dashed series = hourly summary-index fallback (survives raw-data ILM expiry).",
+      "description": "Request rate over time, broken down by target index. Dashed series = hourly summary-index fallback (survives the raw-table TTL).",
       "targets": [
         {
           "datasource": {
@@ -344,7 +344,7 @@
         "w": 24,
         "h": 8
       },
-      "description": "Request rate over time, broken down by template. Dashed series = hourly summary-index fallback (survives raw-data ILM expiry).",
+      "description": "Request rate over time, broken down by template. Dashed series = hourly summary-index fallback (survives the raw-table TTL).",
       "targets": [
         {
           "datasource": {

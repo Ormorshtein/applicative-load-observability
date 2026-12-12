@@ -5,12 +5,14 @@ import random
 import threading
 import time
 
-from _helpers import LOADTEST_MAPPING, http_request, ndjson, rand_doc, rand_str
-from _metrics import LatencyTracker
+from tools.common import LOADTEST_MAPPING, http_request, ndjson, rand_doc, rand_str
+
+from ._metrics import LatencyTracker
 
 # ---------------------------------------------------------------------------
 # Rate limiter
 # ---------------------------------------------------------------------------
+
 
 class RateLimiter:
     """Token-bucket rate limiter.  rate <= 0 means unlimited."""
@@ -29,7 +31,7 @@ class RateLimiter:
                 now = time.monotonic()
                 self._tokens += (now - self._last) * self.rate
                 self._last = now
-                self._tokens = min(self._tokens, self.rate)   # cap burst
+                self._tokens = min(self._tokens, self.rate)  # cap burst
                 if self._tokens >= 1.0:
                     self._tokens -= 1.0
                     return
@@ -66,6 +68,7 @@ class DocIdTracker:
 # Index management & seeding
 # ---------------------------------------------------------------------------
 
+
 def ensure_index(gateway: str, index: str) -> None:
     http_request(gateway, "PUT", f"/{index}", LOADTEST_MAPPING)
 
@@ -73,8 +76,7 @@ def ensure_index(gateway: str, index: str) -> None:
 _SEED_BATCH_SIZE = 500
 
 
-def seed_data(gateway: str, index: str, tracker: DocIdTracker,
-              count: int, app_name: str) -> None:
+def seed_data(gateway: str, index: str, tracker: DocIdTracker, count: int, app_name: str) -> None:
     print(f"  Seeding {count} documents into {index} ...", end=" ", flush=True)
     batch_size = _SEED_BATCH_SIZE
     for start in range(0, count, batch_size):
@@ -86,9 +88,15 @@ def seed_data(gateway: str, index: str, tracker: DocIdTracker,
             actions.append(json.dumps(rand_doc()))
             tracker.remember(doc_id)
         body = ndjson(actions)
-        http_request(gateway, "POST", "/_bulk", body,
-                     headers={"X-App-Name": app_name},
-                     content_type="application/x-ndjson", timeout=60)
+        http_request(
+            gateway,
+            "POST",
+            "/_bulk",
+            body,
+            headers={"X-App-Name": app_name},
+            content_type="application/x-ndjson",
+            timeout=60,
+        )
     http_request(gateway, "POST", f"/{index}/_refresh")
     print("done")
 
@@ -102,8 +110,10 @@ def delete_index(gateway: str, index: str) -> None:
 # Worker loop
 # ---------------------------------------------------------------------------
 
-def worker_loop(workload, metrics: LatencyTracker, limiter: RateLimiter,
-                stop: threading.Event) -> None:
+
+def worker_loop(
+    workload, metrics: LatencyTracker, limiter: RateLimiter, stop: threading.Event
+) -> None:
     """Pick a weighted operation, execute, record latency.  Repeat until stop."""
     ops = workload.weighted_operations()
     funcs = [fn for fn, _ in ops]

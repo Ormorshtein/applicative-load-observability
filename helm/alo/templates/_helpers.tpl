@@ -43,7 +43,7 @@ app.kubernetes.io/component: {{ .component }}
 
 {{/*
 =============================================================================
-ClickHouse (analytics sink) — used by logstash, analyzer, grafana, ch-setup
+ClickHouse (analytics sink) — used by analyzer, grafana, ch-setup
 =============================================================================
 */}}
 
@@ -156,6 +156,29 @@ Required when the gateway is enabled.
 {{- required "gateway.elasticsearch.url is required (the upstream Elasticsearch the gateway proxies)" .Values.gateway.elasticsearch.url }}
 {{- end }}
 
+{{- define "alo.gatewayElasticsearchScheme" -}}
+{{- if hasPrefix "https://" (include "alo.gatewayElasticsearchUrl" .) }}https{{- else }}http{{- end }}
+{{- end }}
+
+{{- define "alo.gatewayElasticsearchHost" -}}
+{{- $url := include "alo.gatewayElasticsearchUrl" . }}
+{{- $noScheme := $url | trimPrefix "http://" | trimPrefix "https://" }}
+{{- (splitList "/" $noScheme | first) }}
+{{- end }}
+
+{{- define "alo.gatewayElasticsearchTlsName" -}}
+{{- if .Values.gateway.elasticsearch.tls.serverName }}
+{{- .Values.gateway.elasticsearch.tls.serverName }}
+{{- else }}
+{{- $host := include "alo.gatewayElasticsearchHost" . }}
+{{- if hasPrefix "[" $host }}
+{{- (splitList "]" $host | first) | trimPrefix "[" }}
+{{- else }}
+{{- (splitList ":" $host | first) }}
+{{- end }}
+{{- end }}
+{{- end }}
+
 {{- define "alo.gatewayEsAuthEnabled" -}}
 {{- if .Values.gateway.elasticsearch.auth.injectAuth }}true
 {{- else }}false
@@ -188,9 +211,33 @@ Required when the gateway is enabled.
 {{- end }}
 {{- end }}
 
+{{- define "alo.kafkaAuthSecretName" -}}
+{{- if .Values.kafka.auth.existingSecret }}
+{{- .Values.kafka.auth.existingSecret }}
+{{- else }}
+{{- printf "%s-kafka-auth" (include "alo.fullname" .) }}
+{{- end }}
+{{- end }}
+
+{{- define "alo.kafkaAuthEnabled" -}}
+{{- if .Values.kafka.auth.enabled }}true{{- else }}false{{- end }}
+{{- end }}
+
+{{- define "alo.kafkaCaSecretName" -}}
+{{- if .Values.kafka.tls.caCertSecret }}
+{{- .Values.kafka.tls.caCertSecret }}
+{{- else }}
+{{- printf "%s-kafka-ca" (include "alo.fullname" .) }}
+{{- end }}
+{{- end }}
+
+{{- define "alo.kafkaCaEnabled" -}}
+{{- if or .Values.kafka.tls.caCertSecret .Values.kafka.tls.caCert }}true{{- else }}false{{- end }}
+{{- end }}
+
 {{/*
 =============================================================================
-Grafana / Logstash URL helpers.
+Grafana URL helper.
 =============================================================================
 */}}
 
@@ -200,18 +247,6 @@ Grafana / Logstash URL helpers.
 {{- else }}
 {{- printf "http://%s-grafana:%d" (include "alo.fullname" .) (.Values.grafana.service.port | int) }}
 {{- end }}
-{{- end }}
-
-{{- define "alo.logstashUrl" -}}
-{{- if .Values.logstash.external.enabled }}
-{{- required "logstash.external.url is required when logstash.external.enabled=true" .Values.logstash.external.url }}
-{{- else }}
-{{- printf "http://%s-logstash.%s.svc.cluster.local:%d/" (include "alo.fullname" .) .Release.Namespace (.Values.logstash.service.httpPort | int) }}
-{{- end }}
-{{- end }}
-
-{{- define "alo.logstashMonitoringUrl" -}}
-{{- printf "http://%s-logstash:%d" (include "alo.fullname" .) (.Values.logstash.service.monitoringPort | int) }}
 {{- end }}
 
 {{- define "alo.imagePullSecrets" -}}

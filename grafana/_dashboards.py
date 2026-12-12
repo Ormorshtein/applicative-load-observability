@@ -1,4 +1,4 @@
-﻿"""
+"""
 Grafana dashboard JSON builders for ALO (ClickHouse datasource).
 
 Public helpers (``mk_stat``, ``mk_pie``, ``mk_timeseries`` ...) keep the same
@@ -23,16 +23,16 @@ PROVISION_DIR = os.path.join(SCRIPT_DIR, "provisioning", "dashboards")
 
 # Single ClickHouse table backs both raw and summary panels; the summary
 # `*State` table is queried explicitly where needed.
-TABLE_RAW     = "alo.alo_raw"
+TABLE_RAW = "alo.alo_raw"
 TABLE_SUMMARY = "alo.alo_summary"
-TIME_COL      = "timestamp"
+TIME_COL = "timestamp"
 
 SECTIONS = [
     ("identity_applicative_provider", "Application"),
-    ("request_target",                "Target"),
-    ("request_operation",             "Operation"),
-    ("stress_cost_indicator_names",   "Cost Indicator"),
-    ("request_template",              "Template"),
+    ("request_target", "Target"),
+    ("request_operation", "Operation"),
+    ("stress_cost_indicator_names", "Cost Indicator"),
+    ("request_template", "Template"),
 ]
 
 _CHEAT_SHEET_PATH = os.path.join(SCRIPT_DIR, "cheat_sheet.md")
@@ -50,15 +50,15 @@ CHEAT_SHEET_HE: str = (
 PANEL_DESCRIPTIONS = {
     "pie": {
         "Application": "Stress distribution across applicative providers. "
-                       "Click a slice to filter the dashboard.",
+        "Click a slice to filter the dashboard.",
         "Target": "Stress distribution across target indices. "
-                  "Click a slice to filter the dashboard.",
+        "Click a slice to filter the dashboard.",
         "Operation": "Stress distribution across operation types "
-                     "(search, index, bulk, etc.). Click a slice to filter.",
+        "(search, index, bulk, etc.). Click a slice to filter.",
         "Cost Indicator": "Stress distribution across cost indicator types. "
-                          "'unflagged' = requests with no cost indicators.",
+        "'unflagged' = requests with no cost indicators.",
         "Template": "Stress distribution across request templates. "
-                    "Click a slice to filter the dashboard.",
+        "Click a slice to filter the dashboard.",
     },
     "ts": {
         "Application": "Average stress score over time, broken down by applicative provider.",
@@ -70,17 +70,17 @@ PANEL_DESCRIPTIONS = {
 }
 
 
-# ΓöÇΓöÇ Dashboard variables ΓåÆ CH columns ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+# ── Dashboard variables ΓåÆ CH columns ──────────────────────────────────────
 
 _VARIABLES = [
-    ("cluster",        "Cluster",        "cluster_name"),
-    ("application",    "Application",    "identity_applicative_provider"),
-    ("target",         "Target",         "request_target"),
-    ("operation",      "Operation",      "request_operation"),
-    ("username",       "Username",       "identity_username"),
+    ("cluster", "Cluster", "cluster_name"),
+    ("application", "Application", "identity_applicative_provider"),
+    ("target", "Target", "request_target"),
+    ("operation", "Operation", "request_operation"),
+    ("username", "Username", "identity_username"),
     ("cost_indicator", "Cost Indicator", "stress_cost_indicator_names"),
-    ("client_host",    "Client Host",    "identity_client_host"),
-    ("template",       "Template",       "request_template"),
+    ("client_host", "Client Host", "identity_client_host"),
+    ("template", "Template", "request_template"),
 ]
 
 _FIELD_TO_VAR = {field: name for name, _, field in _VARIABLES}
@@ -104,11 +104,12 @@ def _wildcard_predicate(var: str, column: str) -> str:
     return f"$__conditionalAll({column} IN ({macro}), ${var})"
 
 
-def _build_where(extra: str = "", time_col: str = TIME_COL,
-                 variables: list[tuple] | None = None) -> str:
+def _build_where(
+    extra: str = "", time_col: str = TIME_COL, variables: list[tuple] | None = None
+) -> str:
     """Build the universal WHERE clause for ``alo_raw`` queries."""
     parts = [f"$__timeFilter({time_col})"]
-    for var, _, column in (_VARIABLES if variables is None else variables):
+    for var, _, column in _VARIABLES if variables is None else variables:
         parts.append(_wildcard_predicate(var, column))
     if extra:
         parts.append(extra)
@@ -129,7 +130,8 @@ def _build_where_summary(extra: str = "") -> str:
     return _build_where(extra=extra, time_col="time_bucket", variables=summary_vars)
 
 
-# ΓöÇΓöÇ Aggregate-function rendering ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+# ── Aggregate-function rendering ──────────────────────────────────────────
+
 
 def _agg_sql(op: str, column: str | None) -> str:
     """Render a single aggregation in SQL.
@@ -160,7 +162,8 @@ def _alias_for(op: str, column: str | None, label: str | None = None) -> str:
     return f"{op}_{column or 'value'}"
 
 
-# ΓöÇΓöÇ Panel builder helpers ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+# ── Panel builder helpers ─────────────────────────────────────────────────
+
 
 def _next_id():
     _next_id.counter += 1
@@ -174,8 +177,16 @@ def _reset_ids():
     _next_id.counter = 0
 
 
-def _base_panel(title, panel_type, gridpos, targets=None, options=None,
-                field_config=None, transformations=None, description=None):
+def _base_panel(
+    title,
+    panel_type,
+    gridpos,
+    targets=None,
+    options=None,
+    field_config=None,
+    transformations=None,
+    description=None,
+):
     panel = {
         "id": _next_id(),
         "title": title,
@@ -195,10 +206,15 @@ def _base_panel(title, panel_type, gridpos, targets=None, options=None,
     return panel
 
 
-def _ch_target(sql: str, ref_id: str = "A", datasource: dict | None = None,
-               *, format_as: str = "time_series",
-               alias: str | None = None,
-               legend_format: str | None = None) -> dict:
+def _ch_target(
+    sql: str,
+    ref_id: str = "A",
+    datasource: dict | None = None,
+    *,
+    format_as: str = "time_series",
+    alias: str | None = None,
+    legend_format: str | None = None,
+) -> dict:
     target = {
         "datasource": datasource or DATASOURCE,
         "refId": ref_id,
@@ -217,7 +233,8 @@ def _ch_target(sql: str, ref_id: str = "A", datasource: dict | None = None,
     return target
 
 
-# ΓöÇΓöÇ Panel factories ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+# ── Panel factories ───────────────────────────────────────────────────────
+
 
 def mk_text(title, content, gridpos, description=None):
     panel = _base_panel(title, "text", gridpos, description=description)
@@ -243,12 +260,14 @@ def mk_cpu_panel(gridpos):
         "type": "timeseries",
         "datasource": PROMETHEUS_DS,
         "gridPos": gridpos,
-        "targets": [{
-            "datasource": PROMETHEUS_DS,
-            "expr": "elasticsearch_process_cpu_percent",
-            "legendFormat": "{{cluster}}",
-            "refId": "A",
-        }],
+        "targets": [
+            {
+                "datasource": PROMETHEUS_DS,
+                "expr": "elasticsearch_process_cpu_percent",
+                "legendFormat": "{{cluster}}",
+                "refId": "A",
+            }
+        ],
         "options": {
             "legend": {"displayMode": "list", "placement": "right"},
             "tooltip": {"mode": "multi"},
@@ -274,17 +293,19 @@ def mk_stat(title, field, operation, gridpos, query="", description=None):
         f"FROM {TABLE_RAW} "
         f"WHERE {_build_where(extra=query)}"
     )
-    return _base_panel(title, "stat", gridpos,
-                       targets=[_ch_target(sql, format_as="table")],
-                       options={
-                           "reduceOptions": {"calcs": ["lastNotNull"],
-                                             "fields": "/^value$/",
-                                             "values": False},
-                           "colorMode": "value",
-                           "graphMode": "none",
-                           "textMode": "auto",
-                       },
-                       description=description)
+    return _base_panel(
+        title,
+        "stat",
+        gridpos,
+        targets=[_ch_target(sql, format_as="table")],
+        options={
+            "reduceOptions": {"calcs": ["lastNotNull"], "fields": "/^value$/", "values": False},
+            "colorMode": "value",
+            "graphMode": "none",
+            "textMode": "auto",
+        },
+        description=description,
+    )
 
 
 def _add_filter_link(panel, field, dashboard_uid="alo-main", field_index=0):
@@ -298,12 +319,14 @@ def _add_filter_link(panel, field, dashboard_uid="alo-main", field_index=0):
     var_name = _FIELD_TO_VAR.get(field)
     if not var_name:
         return
-    panel["fieldConfig"]["defaults"]["links"] = [{
-        "title": f"Filter by ${{__data.fields[{field_index}]}}",
-        "url": f"/d/${{__dashboard.uid}}?${{__url_time_range}}"
-               f"&var-{var_name}=${{__data.fields[{field_index}]}}",
-        "targetBlank": False,
-    }]
+    panel["fieldConfig"]["defaults"]["links"] = [
+        {
+            "title": f"Filter by ${{__data.fields[{field_index}]}}",
+            "url": f"/d/${{__dashboard.uid}}?${{__url_time_range}}"
+            f"&var-{var_name}=${{__data.fields[{field_index}]}}",
+            "targetBlank": False,
+        }
+    ]
 
 
 def _bucket_expression(field: str) -> str:
@@ -314,13 +337,14 @@ def _bucket_expression(field: str) -> str:
     contribute a visible slice instead of being dropped by the join.
     """
     if field == "stress_cost_indicator_names":
-        return ("arrayJoin(if(empty(stress_cost_indicator_names), "
-                "['unflagged'], stress_cost_indicator_names))")
+        return (
+            "arrayJoin(if(empty(stress_cost_indicator_names), "
+            "['unflagged'], stress_cost_indicator_names))"
+        )
     return field
 
 
-def mk_pie(title, field, gridpos, size=8, dashboard_uid="alo-main",
-           description=None):
+def mk_pie(title, field, gridpos, size=8, dashboard_uid="alo-main", description=None):
     bucket = _bucket_expression(field)
     is_template = field == "request_template"
     if is_template:
@@ -341,31 +365,43 @@ def mk_pie(title, field, gridpos, size=8, dashboard_uid="alo-main",
         f"WHERE {_build_where()} "
         f"GROUP BY label ORDER BY value DESC LIMIT {size}"
     )
-    panel = _base_panel(title, "piechart", gridpos,
-                       targets=[_ch_target(sql, format_as="table")],
-                       options={
-                           "reduceOptions": {"calcs": ["sum"],
-                                             "fields": "",
-                                             "values": False},
-                           "pieType": "pie",
-                           "legend": {"displayMode": "list",
-                                      "placement": "bottom",
-                                      "values": ["value", "percent"]},
-                           "tooltip": {"mode": "multi"},
-                       },
-                       transformations=[
-                           {"id": "partitionByValues",
-                            "options": {"fields": ["label"], "keepFields": True}},
-                       ],
-                       description=description)
+    panel = _base_panel(
+        title,
+        "piechart",
+        gridpos,
+        targets=[_ch_target(sql, format_as="table")],
+        options={
+            "reduceOptions": {"calcs": ["sum"], "fields": "", "values": False},
+            "pieType": "pie",
+            "legend": {
+                "displayMode": "list",
+                "placement": "bottom",
+                "values": ["value", "percent"],
+            },
+            "tooltip": {"mode": "multi"},
+        },
+        transformations=[
+            {"id": "partitionByValues", "options": {"fields": ["label"], "keepFields": True}},
+        ],
+        description=description,
+    )
     _add_filter_link(panel, field, dashboard_uid, field_index=1 if is_template else 0)
     return panel
 
 
-def mk_timeseries(title, field, gridpos, metric_field="stress_score",
-                  metric_op="avg", size=5, series_type="line",
-                  fill_opacity=20, summary_fallback=False, unit=None,
-                  description=None):
+def mk_timeseries(
+    title,
+    field,
+    gridpos,
+    metric_field="stress_score",
+    metric_op="avg",
+    size=5,
+    series_type="line",
+    fill_opacity=20,
+    summary_fallback=False,
+    unit=None,
+    description=None,
+):
     """Time-series panel.
 
     When *field* is set the CH plugin returns narrow ``(t, series, value)``
@@ -381,66 +417,88 @@ def mk_timeseries(title, field, gridpos, metric_field="stress_score",
 
     if field is None:
         col_alias = _alias_for(metric_op, metric_field)
-        targets = [_ch_target(_timeseries_sql(None, metric_field, metric_op, size),
-                              ref_id="A", legend_format=col_alias)]
+        targets = [
+            _ch_target(
+                _timeseries_sql(None, metric_field, metric_op, size),
+                ref_id="A",
+                legend_format=col_alias,
+            )
+        ]
         if summary_fallback:
             # Plain identifier alias — no spaces/parens — so the CH plugin
             # sets a distinct field name and avoids auto-refId prefix on A.
             summary_alias = f"{col_alias}_summary"
-            targets.append(_ch_target(
-                _summary_timeseries_sql(None, metric_field, metric_op, size,
-                                        alias_override=summary_alias),
-                ref_id="B", legend_format=summary_alias))
+            targets.append(
+                _ch_target(
+                    _summary_timeseries_sql(
+                        None, metric_field, metric_op, size, alias_override=summary_alias
+                    ),
+                    ref_id="B",
+                    legend_format=summary_alias,
+                )
+            )
             # Grafana 11 prefixes all multi-frame series with refId ("a X").
             # displayName override wins over the auto-prefix for both A and B.
-            overrides.append({
-                "matcher": {"id": "byName", "options": col_alias},
-                "properties": [{"id": "displayName", "value": col_alias}],
-            })
-            overrides.append({
-                "matcher": {"id": "byName", "options": summary_alias},
-                "properties": [
-                    {"id": "custom.lineStyle",
-                     "value": {"fill": "dash", "dash": [10, 10]}},
-                    {"id": "custom.lineWidth", "value": 1},
-                    {"id": "displayName", "value": f"{col_alias} (summary)"},
-                ],
-            })
+            overrides.append(
+                {
+                    "matcher": {"id": "byName", "options": col_alias},
+                    "properties": [{"id": "displayName", "value": col_alias}],
+                }
+            )
+            overrides.append(
+                {
+                    "matcher": {"id": "byName", "options": summary_alias},
+                    "properties": [
+                        {"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [10, 10]}},
+                        {"id": "custom.lineWidth", "value": 1},
+                        {"id": "displayName", "value": f"{col_alias} (summary)"},
+                    ],
+                }
+            )
     else:
         # Narrow table format — partitionByValues splits frames by series value.
         # renameByRegex strips the "value " prefix Grafana 11 prepends when the
         # value field name is "value" and the frame also carries a name.
-        targets = [_ch_target(_timeseries_sql(field, metric_field, metric_op, size),
-                              ref_id="A", format_as="table")]
+        targets = [
+            _ch_target(
+                _timeseries_sql(field, metric_field, metric_op, size), ref_id="A", format_as="table"
+            )
+        ]
         if summary_fallback:
-            targets.append(_ch_target(
-                _summary_timeseries_sql(field, metric_field, metric_op, size),
-                ref_id="B", format_as="table"))
+            targets.append(
+                _ch_target(
+                    _summary_timeseries_sql(field, metric_field, metric_op, size),
+                    ref_id="B",
+                    format_as="table",
+                )
+            )
         transformations = [
-            {"id": "partitionByValues",
-             "options": {"fields": ["series"], "keepFields": False}},
-            {"id": "renameByRegex",
-             "options": {"regex": "^value (.+)$", "renamePattern": "$1"}},
+            {"id": "partitionByValues", "options": {"fields": ["series"], "keepFields": False}},
+            {"id": "renameByRegex", "options": {"regex": "^value (.+)$", "renamePattern": "$1"}},
         ]
 
     custom = {"drawStyle": series_type, "fillOpacity": fill_opacity}
     defaults: dict = {"custom": custom}
     if unit:
         defaults["unit"] = unit
-    return _base_panel(title, "timeseries", gridpos, targets=targets,
-                       options={
-                           "legend": {"displayMode": "list",
-                                      "placement": "right"},
-                           "tooltip": {"mode": "multi"},
-                       },
-                       field_config={"defaults": defaults,
-                                     "overrides": overrides},
-                       transformations=transformations or None,
-                       description=description)
+    return _base_panel(
+        title,
+        "timeseries",
+        gridpos,
+        targets=targets,
+        options={
+            "legend": {"displayMode": "list", "placement": "right"},
+            "tooltip": {"mode": "multi"},
+        },
+        field_config={"defaults": defaults, "overrides": overrides},
+        transformations=transformations or None,
+        description=description,
+    )
 
 
-def _top_series_sql(table: str, where: str, time_expr: str,
-                    bucket: str, metric_sql: str, size: int) -> str:
+def _top_series_sql(
+    table: str, where: str, time_expr: str, bucket: str, metric_sql: str, size: int
+) -> str:
     """One-scan "top N series by frequency" time series.
 
     The naive form (a WHERE ... AND bucket IN (SELECT bucket ... GROUP BY
@@ -473,43 +531,46 @@ def _top_series_sql(table: str, where: str, time_expr: str,
     )
 
 
-def _timeseries_sql(field: str | None, metric_field: str | None,
-                    metric_op: str, size: int) -> str:
+def _timeseries_sql(field: str | None, metric_field: str | None, metric_op: str, size: int) -> str:
     metric_sql = _agg_sql(metric_op, metric_field)
     if field is None:
         col_alias = _alias_for(metric_op, metric_field)
         return (
             f"SELECT $__timeInterval({TIME_COL}) AS t, "
-            f"{metric_sql} AS \"{col_alias}\" "
+            f'{metric_sql} AS "{col_alias}" '
             f"FROM {TABLE_RAW} "
             f"WHERE {_build_where()} "
             f"GROUP BY t ORDER BY t"
         )
     bucket = _bucket_expression(field)
-    return _top_series_sql(TABLE_RAW, _build_where(),
-                           f"$__timeInterval({TIME_COL})", bucket,
-                           metric_sql, size)
+    return _top_series_sql(
+        TABLE_RAW, _build_where(), f"$__timeInterval({TIME_COL})", bucket, metric_sql, size
+    )
 
 
 _SUMMARY_AGG_OVERRIDES = {
-    ("avg", "stress_score"):                ("avgMerge",      "avg_score_state"),
-    ("avg", "stress_base"):                 ("avgMerge",      "avg_base_state"),
-    ("avg", "stress_multiplier"):           ("avgMerge",      "avg_multiplier_state"),
-    ("avg", "stress_cost_indicator_count"): ("avgMerge",      "avg_cost_indicator_count_state"),
-    ("avg", "response_es_took_ms"):         ("avgMerge",      "avg_es_took_ms_state"),
-    ("avg", "response_gateway_took_ms"):    ("avgMerge",      "avg_gateway_took_ms_state"),
-    ("avg", "response_hits"):               ("avgMerge",      "avg_hits_state"),
-    ("avg", "response_shards_total"):       ("avgMerge",      "avg_shards_total_state"),
-    ("avg", "response_docs_affected"):      ("avgMerge",      "avg_docs_affected_state"),
-    ("avg", "request_size_bytes"):          ("avgMerge",      "avg_request_size_bytes_state"),
-    ("sum", "stress_score"):                ("sumMerge",      "sum_score_state"),
-    ("count", None):                        ("countMerge",    "count_state"),
+    ("avg", "stress_score"): ("avgMerge", "avg_score_state"),
+    ("avg", "stress_base"): ("avgMerge", "avg_base_state"),
+    ("avg", "stress_multiplier"): ("avgMerge", "avg_multiplier_state"),
+    ("avg", "stress_cost_indicator_count"): ("avgMerge", "avg_cost_indicator_count_state"),
+    ("avg", "response_es_took_ms"): ("avgMerge", "avg_es_took_ms_state"),
+    ("avg", "response_gateway_took_ms"): ("avgMerge", "avg_gateway_took_ms_state"),
+    ("avg", "response_hits"): ("avgMerge", "avg_hits_state"),
+    ("avg", "response_shards_total"): ("avgMerge", "avg_shards_total_state"),
+    ("avg", "response_docs_affected"): ("avgMerge", "avg_docs_affected_state"),
+    ("avg", "request_size_bytes"): ("avgMerge", "avg_request_size_bytes_state"),
+    ("sum", "stress_score"): ("sumMerge", "sum_score_state"),
+    ("count", None): ("countMerge", "count_state"),
 }
 
 
-def _summary_timeseries_sql(field: str | None, metric_field: str | None,
-                            metric_op: str, size: int,
-                            alias_override: str | None = None) -> str:
+def _summary_timeseries_sql(
+    field: str | None,
+    metric_field: str | None,
+    metric_op: str,
+    size: int,
+    alias_override: str | None = None,
+) -> str:
     """Equivalent of `_timeseries_sql` but against the summary table."""
     override = _SUMMARY_AGG_OVERRIDES.get((metric_op, metric_field))
     if override:
@@ -524,7 +585,7 @@ def _summary_timeseries_sql(field: str | None, metric_field: str | None,
         col_alias = alias_override or _alias_for(metric_op, metric_field)
         return (
             f"SELECT toStartOfHour(time_bucket) AS t, "
-            f"{metric_sql} AS \"{col_alias}\" "
+            f'{metric_sql} AS "{col_alias}" '
             f"FROM {TABLE_SUMMARY} "
             f"WHERE {_build_where_summary()} "
             f"GROUP BY t ORDER BY t"
@@ -536,21 +597,22 @@ def _summary_timeseries_sql(field: str | None, metric_field: str | None,
     # of two independently-ranked sets, and avoids needing to re-derive a
     # correct whole-window average from hourly avg *state* columns (which
     # sum/window-averaging naively would get wrong).
-    return _top_series_sql(TABLE_SUMMARY, _build_where_summary(),
-                           "toStartOfHour(time_bucket)", bucket,
-                           metric_sql, size)
-
-
-def mk_timeseries_multi(title, metrics_spec, gridpos, series_type="line",
-                        stacked=False, unit=None, description=None):
-    """Multi-metric time series — all metrics in one wide query."""
-    extra_filters = " AND ".join(
-        q for _, _, _, q in metrics_spec if q
-    ) or ""
-    cols = ", ".join(
-        f"{_agg_sql(op, field)} AS \"{label}\""
-        for label, field, op, _ in metrics_spec
+    return _top_series_sql(
+        TABLE_SUMMARY,
+        _build_where_summary(),
+        "toStartOfHour(time_bucket)",
+        bucket,
+        metric_sql,
+        size,
     )
+
+
+def mk_timeseries_multi(
+    title, metrics_spec, gridpos, series_type="line", stacked=False, unit=None, description=None
+):
+    """Multi-metric time series — all metrics in one wide query."""
+    extra_filters = " AND ".join(q for _, _, _, q in metrics_spec if q) or ""
+    cols = ", ".join(f'{_agg_sql(op, field)} AS "{label}"' for label, field, op, _ in metrics_spec)
     sql = (
         f"SELECT $__timeInterval({TIME_COL}) AS t, {cols} "
         f"FROM {TABLE_RAW} "
@@ -566,132 +628,179 @@ def mk_timeseries_multi(title, metrics_spec, gridpos, series_type="line",
     defaults: dict = {"custom": custom}
     if unit:
         defaults["unit"] = unit
-    return _base_panel(title, "timeseries", gridpos, targets=targets,
-                       options={
-                           "legend": {"displayMode": "list",
-                                      "placement": "right"},
-                           "tooltip": {"mode": "multi"},
-                       },
-                       field_config={"defaults": defaults, "overrides": []},
-                       description=description)
+    return _base_panel(
+        title,
+        "timeseries",
+        gridpos,
+        targets=targets,
+        options={
+            "legend": {"displayMode": "list", "placement": "right"},
+            "tooltip": {"mode": "multi"},
+        },
+        field_config={"defaults": defaults, "overrides": []},
+        description=description,
+    )
 
 
-def mk_timeseries_grouped(title, field1, field2, gridpos, size=10,
-                          series_type="line", fill_opacity=20, unit=None,
-                          description=None):
+def mk_timeseries_grouped(
+    title,
+    field1,
+    field2,
+    gridpos,
+    size=10,
+    series_type="line",
+    fill_opacity=20,
+    unit=None,
+    description=None,
+):
     """Time-series with one series per (field1 / field2) combination.
 
     Emits ``field1/field2`` as series labels (e.g. ``search/200``).
     Only the top-N most frequent combinations are shown.
     """
     combined = f"concat({field1}, '/', toString({field2}))"
-    sql = _top_series_sql(TABLE_RAW, _build_where(),
-                          f"$__timeInterval({TIME_COL})", combined,
-                          "count()", size)
+    sql = _top_series_sql(
+        TABLE_RAW, _build_where(), f"$__timeInterval({TIME_COL})", combined, "count()", size
+    )
     custom = {"drawStyle": series_type, "fillOpacity": fill_opacity}
     defaults: dict = {"custom": custom}
     if unit:
         defaults["unit"] = unit
-    return _base_panel(title, "timeseries", gridpos,
-                       targets=[_ch_target(sql, ref_id="A", format_as="table")],
-                       options={
-                           "legend": {"displayMode": "list", "placement": "right"},
-                           "tooltip": {"mode": "multi"},
-                       },
-                       field_config={"defaults": defaults, "overrides": []},
-                       transformations=[
-                           {"id": "partitionByValues",
-                            "options": {"fields": ["series"], "keepFields": False}},
-                           {"id": "renameByRegex",
-                            "options": {"regex": "^value (.+)$",
-                                        "renamePattern": "$1"}},
-                       ],
-                       description=description)
+    return _base_panel(
+        title,
+        "timeseries",
+        gridpos,
+        targets=[_ch_target(sql, ref_id="A", format_as="table")],
+        options={
+            "legend": {"displayMode": "list", "placement": "right"},
+            "tooltip": {"mode": "multi"},
+        },
+        field_config={"defaults": defaults, "overrides": []},
+        transformations=[
+            {"id": "partitionByValues", "options": {"fields": ["series"], "keepFields": False}},
+            {"id": "renameByRegex", "options": {"regex": "^value (.+)$", "renamePattern": "$1"}},
+        ],
+        description=description,
+    )
 
 
-def mk_bar(title, field, metric_field, metric_op, metric_label, gridpos,
-           size=10, dashboard_uid="alo-main", description=None):
+def mk_bar(
+    title,
+    field,
+    metric_field,
+    metric_op,
+    metric_label,
+    gridpos,
+    size=10,
+    dashboard_uid="alo-main",
+    description=None,
+):
     bucket = _bucket_expression(field)
     sql = (
         f"SELECT {bucket} AS bucket, "
-        f"{_agg_sql(metric_op, metric_field)} AS \"{metric_label}\" "
+        f'{_agg_sql(metric_op, metric_field)} AS "{metric_label}" '
         f"FROM {TABLE_RAW} "
         f"WHERE {_build_where()} "
-        f"GROUP BY bucket ORDER BY \"{metric_label}\" DESC LIMIT {size}"
+        f'GROUP BY bucket ORDER BY "{metric_label}" DESC LIMIT {size}'
     )
-    panel = _base_panel(title, "barchart", gridpos,
-                       targets=[_ch_target(sql, format_as="table")],
-                       options={
-                           "orientation": "horizontal",
-                           "showValue": "always",
-                           "legend": {"displayMode": "hidden"},
-                           "tooltip": {"mode": "single"},
-                       },
-                       description=description)
+    panel = _base_panel(
+        title,
+        "barchart",
+        gridpos,
+        targets=[_ch_target(sql, format_as="table")],
+        options={
+            "orientation": "horizontal",
+            "showValue": "always",
+            "legend": {"displayMode": "hidden"},
+            "tooltip": {"mode": "single"},
+        },
+        description=description,
+    )
     _add_filter_link(panel, field, dashboard_uid)
     return panel
 
 
-def mk_stacked_bar(title, bucket_field, metrics_spec, gridpos, size=10,
-                   description=None):
+def mk_stacked_bar(title, bucket_field, metrics_spec, gridpos, size=10, description=None):
     bucket = _bucket_expression(bucket_field)
     select_columns = [f"{bucket} AS bucket"]
     overrides = []
     for label, field, op in metrics_spec:
         alias = _alias_for(op, field, label)
-        select_columns.append(f"{_agg_sql(op, field)} AS \"{alias}\"")
+        select_columns.append(f'{_agg_sql(op, field)} AS "{alias}"')
     sql = (
         f"SELECT {', '.join(select_columns)} "
         f"FROM {TABLE_RAW} "
         f"WHERE {_build_where()} "
         f"GROUP BY bucket ORDER BY 1 ASC LIMIT {size}"
     )
-    return _base_panel(title, "barchart", gridpos,
-                       targets=[_ch_target(sql, format_as="table")],
-                       options={
-                           "orientation": "horizontal",
-                           "showValue": "auto",
-                           "stacking": "normal",
-                           "legend": {"displayMode": "list",
-                                      "placement": "right"},
-                           "tooltip": {"mode": "multi"},
-                       },
-                       field_config={"defaults": {}, "overrides": overrides},
-                       description=description)
+    return _base_panel(
+        title,
+        "barchart",
+        gridpos,
+        targets=[_ch_target(sql, format_as="table")],
+        options={
+            "orientation": "horizontal",
+            "showValue": "auto",
+            "stacking": "normal",
+            "legend": {"displayMode": "list", "placement": "right"},
+            "tooltip": {"mode": "multi"},
+        },
+        field_config={"defaults": {}, "overrides": overrides},
+        description=description,
+    )
 
 
-def mk_table(title, bucket_field, bucket_label, metrics_spec, gridpos,
-             size=10, dashboard_uid="alo-main", description=None):
+def mk_table(
+    title,
+    bucket_field,
+    bucket_label,
+    metrics_spec,
+    gridpos,
+    size=10,
+    dashboard_uid="alo-main",
+    description=None,
+):
     bucket = _bucket_expression(bucket_field)
-    select_columns = [f"{bucket} AS \"{bucket_label}\""]
+    select_columns = [f'{bucket} AS "{bucket_label}"']
     sort_alias: str | None = None
     for i, (label, field, op) in enumerate(metrics_spec):
         alias = label
-        select_columns.append(f"{_agg_sql(op, field)} AS \"{alias}\"")
+        select_columns.append(f'{_agg_sql(op, field)} AS "{alias}"')
         if i == 0:
             sort_alias = alias
     sql = (
         f"SELECT {', '.join(select_columns)} "
         f"FROM {TABLE_RAW} "
         f"WHERE {_build_where()} "
-        f"GROUP BY \"{bucket_label}\" "
-        f"ORDER BY \"{sort_alias}\" DESC LIMIT {size}"
+        f'GROUP BY "{bucket_label}" '
+        f'ORDER BY "{sort_alias}" DESC LIMIT {size}'
     )
-    panel = _base_panel(title, "table", gridpos,
-                       targets=[_ch_target(sql, format_as="table")],
-                       options={
-                           "showHeader": True,
-                           "sortBy": [{"displayName": sort_alias, "desc": True}],
-                       },
-                       field_config={"defaults": {}, "overrides": []},
-                       description=description)
+    panel = _base_panel(
+        title,
+        "table",
+        gridpos,
+        targets=[_ch_target(sql, format_as="table")],
+        options={
+            "showHeader": True,
+            "sortBy": [{"displayName": sort_alias, "desc": True}],
+        },
+        field_config={"defaults": {}, "overrides": []},
+        description=description,
+    )
     _add_filter_link(panel, bucket_field, dashboard_uid)
     return panel
 
 
-def mk_raw_docs_table(title, columns, gridpos, size=50, query="",
-                      sort_field="stress_score", dashboard_uid="alo-main",
-                      description=None):
+def mk_raw_docs_table(
+    title,
+    columns,
+    gridpos,
+    size=50,
+    query="",
+    sort_field="stress_score",
+    dashboard_uid="alo-main",
+    description=None,
+):
     """Top-N raw documents, returned as a flat table."""
     _DATETIME_COLS = {"timestamp"}
     _ARRAY_COLS = {"stress_cost_indicator_names"}
@@ -701,7 +810,7 @@ def mk_raw_docs_table(title, columns, gridpos, size=50, query="",
             return f"formatDateTime({src}, '%Y-%m-%d %H:%M:%S') AS \"{label}\""
         if src in _ARRAY_COLS:
             return f"arrayStringConcat({src}, ', ') AS \"{label}\""
-        return f"{src} AS \"{label}\""
+        return f'{src} AS "{label}"'
 
     select = ", ".join(_col_expr(src, label) for src, label in columns)
     sql = (
@@ -720,35 +829,50 @@ def mk_raw_docs_table(title, columns, gridpos, size=50, query="",
         var_name = _FIELD_TO_VAR.get(src)
         if not var_name:
             continue
-        overrides.append({
-            "matcher": {"id": "byName", "options": label},
-            "properties": [{"id": "links", "value": [{
-                "title": f"Filter by {label}",
-                "url": f"/d/${{__dashboard.uid}}?${{__url_time_range}}"
-                       f"&var-{var_name}=${{__value.raw}}",
-                "targetBlank": False,
-            }]}],
-        })
+        overrides.append(
+            {
+                "matcher": {"id": "byName", "options": label},
+                "properties": [
+                    {
+                        "id": "links",
+                        "value": [
+                            {
+                                "title": f"Filter by {label}",
+                                "url": f"/d/${{__dashboard.uid}}?${{__url_time_range}}"
+                                f"&var-{var_name}=${{__value.raw}}",
+                                "targetBlank": False,
+                            }
+                        ],
+                    }
+                ],
+            }
+        )
     rename_by_name = {src: label for src, label in columns}
     sort_label = rename_by_name.get(sort_field, sort_field)
-    return _base_panel(title, "table", gridpos,
-                       targets=[_ch_target(sql, format_as="table")],
-                       options={
-                           "showHeader": True,
-                           "sortBy": [{"displayName": sort_label,
-                                       "desc": True}],
-                       },
-                       field_config={"defaults": {}, "overrides": overrides},
-                       description=description)
+    return _base_panel(
+        title,
+        "table",
+        gridpos,
+        targets=[_ch_target(sql, format_as="table")],
+        options={
+            "showHeader": True,
+            "sortBy": [{"displayName": sort_label, "desc": True}],
+        },
+        field_config={"defaults": {}, "overrides": overrides},
+        description=description,
+    )
 
 
-# ΓöÇΓöÇ Templating variables ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+# ── Templating variables ──────────────────────────────────────────────────
 
 # Columns present in alo_summary — use it for variable queries (fast, pre-agg).
 # Others (not aggregated in the summary table) fall back to alo_raw.
 _SUMMARY_COLUMNS = {
-    "cluster_name", "identity_applicative_provider",
-    "request_target", "request_operation", "request_template",
+    "cluster_name",
+    "identity_applicative_provider",
+    "request_target",
+    "request_operation",
+    "request_template",
 }
 
 # request_template (and other high-cardinality columns) can hold enough
@@ -820,9 +944,9 @@ def _make_query_var(name: str, label: str, column: str) -> dict:
     }
 
 
-def _wrap_dashboard(uid: str, title: str, description: str,
-                    panels: Iterable[dict],
-                    links: list[dict] | None = None) -> dict:
+def _wrap_dashboard(
+    uid: str, title: str, description: str, panels: Iterable[dict], links: list[dict] | None = None
+) -> dict:
     template_vars: list[dict] = [
         {
             "type": "datasource",
@@ -841,14 +965,15 @@ def _wrap_dashboard(uid: str, title: str, description: str,
             "regex": "",
         },
     ]
-    template_vars += [_make_query_var(n, label, col)
-                      for n, label, col in _VARIABLES]
-    template_vars.append({
-        "type": "adhoc",
-        "name": "filters",
-        "label": "Filters",
-        "datasource": DATASOURCE,
-    })
+    template_vars += [_make_query_var(n, label, col) for n, label, col in _VARIABLES]
+    template_vars.append(
+        {
+            "type": "adhoc",
+            "name": "filters",
+            "label": "Filters",
+            "datasource": DATASOURCE,
+        }
+    )
     return {
         "uid": uid,
         "title": title,
@@ -870,8 +995,7 @@ def _wrap_dashboard(uid: str, title: str, description: str,
 # Helm bakes dashboards into a ConfigMap from these files (see
 # helm/alo/templates/grafana/configmap-dashboards.yaml). Generate them from the
 # same builders so the chart never drifts from the provisioning directory.
-HELM_FILES_DIR = os.path.normpath(
-    os.path.join(SCRIPT_DIR, "..", "helm", "alo", "files"))
+HELM_FILES_DIR = os.path.normpath(os.path.join(SCRIPT_DIR, "..", "helm", "alo", "files"))
 
 
 def export_dashboards():
@@ -883,8 +1007,7 @@ def export_dashboards():
     )
     from ._health_dashboard import build_health_dashboard
 
-    os.makedirs(PROVISION_DIR, exist_ok=True)
-    helm_ok = os.path.isdir(HELM_FILES_DIR)
+    os.makedirs(HELM_FILES_DIR, exist_ok=True)
 
     for builder, filename in [
         (build_main_dashboard, "alo-main.json"),
@@ -895,17 +1018,12 @@ def export_dashboards():
     ]:
         dashboard = builder()
         payload = json.dumps(dashboard, indent=2)
-        path = os.path.join(PROVISION_DIR, filename)
-        with open(path, "w", encoding="utf-8") as f:
+        helm_path = os.path.join(HELM_FILES_DIR, f"grafana-{filename}")
+        with open(helm_path, "w", encoding="utf-8") as f:
             f.write(payload)
-        print(f"  Exported: {path}")
-        if helm_ok:
-            helm_path = os.path.join(HELM_FILES_DIR, f"grafana-{filename}")
-            with open(helm_path, "w", encoding="utf-8") as f:
-                f.write(payload)
-            print(f"  Exported: {helm_path}")
+        print(f"  Exported: {helm_path}")
 
-    return PROVISION_DIR
+    return HELM_FILES_DIR
 
 
 if __name__ == "__main__":

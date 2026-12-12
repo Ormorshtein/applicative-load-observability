@@ -14,9 +14,6 @@ jobs:
           - image: ch-setup
             context: .
             dockerfile: clickhouse_setup/Dockerfile
-          - image: logstash
-            context: .
-            dockerfile: logstash/Dockerfile
           - image: analyzer
             context: .
             dockerfile: analyzer/Dockerfile

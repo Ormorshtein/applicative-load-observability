@@ -2,7 +2,8 @@
 global:
   # Name of the monitored Elasticsearch cluster (used as the cluster_name
   # column in ClickHouse, the source of multi-tenant separation).
-  clusterName: default
+  # Required and unique for each gateway deployment with capture enabled.
+  clusterName: ""
   # Logical name of the observability dataset (cosmetic; no longer used for
   # ES data stream routing).
   observabilityIndex: alo
@@ -38,7 +39,7 @@ tableSettings:
   summaryExcludeUnknownOperation: false
 
 # -- ClickHouse (analytics sink) --------------------------------------------
-# Where Logstash writes, Grafana reads, and the analyzer fetches baselines.
+# Where the analyzer writes, Grafana reads, and the analyzer fetches baselines.
 # This is NOT the customer's ES that the gateway proxies -- see gateway.elasticsearch.
 clickhouse:
   enabled: true
@@ -114,7 +115,7 @@ clickhouse:
     enabled: true
     image:
       repository: oracle1012/applicative-load-observability
-      tag: ch-setup-2.1.21
+      tag: ch-setup-3.0.0
       pullPolicy: IfNotPresent
     database: true
     rawTable: true
@@ -127,86 +128,33 @@ clickhouse:
   affinity: {}
   podAnnotations: {}
 
-# -- Logstash ----------------------------------------------------------------
-logstash:
-  external:
+# -- Kafka transport ---------------------------------------------------------
+# Kafka is external to this chart. Create the events and results topics before
+# enabling the analyzer; all ALO components use this broker configuration.
+kafka:
+  brokers: kafka:9092
+  eventsTopic: alo-gateway-events
+  resultsTopic: alo-analyzer-results
+  groupId: alo-analyzer
+  clickhouseGroupId: alo-clickhouse
+  securityProtocol: PLAINTEXT
+  saslMechanism: SCRAM-SHA-256
+  auth:
     enabled: false
-    url: ""
-
-  image:
-    repository: oracle1012/applicative-load-observability
-    tag: logstash-2.1.21
-    pullPolicy: IfNotPresent
-  replicas: 1
-  resources:
-    requests:
-      cpu: 500m
-      memory: 1Gi
-    limits:
-      cpu: "2"
-      memory: 2Gi
-  service:
-    httpPort: 8080
-    monitoringPort: 9600
-  pipeline:
-    workers: 4
-    batchSize: 125
-    batchDelay: 50
-  queue:
-    type: memory
-    maxBytes: 256mb
-
-  # LS_JAVA_OPTS env passed to the logstash container. Empty = use logstash defaults.
-  # Example: "-Xms1g -Xmx1g"
-  javaOpts: ""
-  # Extra env entries appended to the logstash container.
-  # Example:
-  #   extraEnv:
-  #     - name: PIPELINE_ECS_COMPATIBILITY
-  #       value: disabled
-  extraEnv: []
-
-  # Tunables for logstash-output-clickhouse. Two outputs share most knobs
-  # but use different flush sizes (raw is high-throughput; dead-letter is rare).
-  clickhouseOutput:
-    flushSize: 5000
-    deadLetterFlushSize: 1000
-    idleFlushTime: 5
-    automaticRetries: 3
-    poolMax: 10
-    # Settings passed via the X-ClickHouse-Settings HTTP header on every
-    # insert request. ``async_insert=1`` batches small inserts into larger
-    # blocks server-side; ``input_format_skip_unknown_fields=1`` tolerates
-    # transient schema drift.
-    chSettings: "input_format_skip_unknown_fields=1,async_insert=1,wait_for_async_insert=0"
-
-  exporter:
-    enabled: false
-    image:
-      repository: kuskoman/logstash-exporter
-      tag: "v1.9.1"
-      pullPolicy: IfNotPresent
-    port: 9198
-    resources:
-      requests:
-        cpu: 50m
-        memory: 64Mi
-      limits:
-        cpu: 200m
-        memory: 128Mi
-  nodeSelector: {}
-  tolerations: []
-  affinity: {}
-  podAnnotations: {}
-  pdb:
-    enabled: false
+    username: ""
+    password: ""
+    existingSecret: ""
+  tls:
+    caCert: ""
+    caCertSecret: ""
+    verify: true
 
 # -- Analyzer ----------------------------------------------------------------
 analyzer:
   enabled: true
   image:
     repository: oracle1012/applicative-load-observability
-    tag: analyzer-2.1.21
+    tag: analyzer-3.0.0
     pullPolicy: IfNotPresent
   replicas: 2
   port: 8000
@@ -257,12 +205,13 @@ gateway:
     tls:
       caCert: ""
       caCertSecret: ""
+      serverName: ""
       create: false
       insecureSkipVerify: false
   dnsResolver: ""
   image:
     repository: oracle1012/applicative-load-observability
-    tag: gateway-2.1.21
+    tag: gateway-3.0.0
     pullPolicy: IfNotPresent
   replicas: 2
   port: 9200
@@ -273,25 +222,30 @@ gateway:
     limits:
       cpu: "1"
       memory: 1Gi
-  initResources:
-    requests:
-      cpu: 50m
-      memory: 32Mi
-    limits:
-      cpu: 100m
-      memory: 64Mi
   errorLogLevel: warn
   workerProcesses: 2
   workerConnections: 4096
+  stripThreads: 4
+  stripMaxQueue: 256
+  preStopSleepSeconds: 5
+  spoolSizeLimit: 2Gi
+  capture:
+    mode: strip
+    responseHeadBytes: 16384
+    requestKeepMaxBytes: 32768
+    inlineMaxBytes: 1048576
+    inflightBudgetBytes: 67108864
+    kafkaMaxMessageBytes: 1048576
+    msearchMaxWindows: 16
+    msearchWindowBytes: 65536
   # In-memory buffer for incoming request bodies. Bodies larger than this spool
   # to disk (client_body_temp_path). Bump only if disk I/O on huge bulks becomes
   # a bottleneck.
   clientBodyBufferSize: "64m"
   proxyReadTimeout: 60s
   proxyConnectTimeout: 10s
-  pipelineTimeout: 1000
   probes:
-    enabled: false
+    enabled: true
     liveness:
       initialDelaySeconds: 5
       periodSeconds: 10
@@ -357,7 +311,7 @@ grafana:
     enabled: true
     image:
       repository: oracle1012/applicative-load-observability
-      tag: grafana-setup-2.1.21
+      tag: grafana-setup-3.0.0
       pullPolicy: IfNotPresent
     # Create/update the ClickHouse datasource via the Grafana API.
     datasource: true
@@ -403,9 +357,6 @@ ingress:
   analyzer:
     host: ""
     path: /
-  logstash:
-    host: ""
-    path: /
   tls: []
 
 # -- Route (OpenShift) ------------------------------------------------------
@@ -431,11 +382,6 @@ route:
     tls: {}
     annotations: {}
   analyzer:
-    enabled: false
-    host: ""
-    tls: {}
-    annotations: {}
-  logstash:
     enabled: false
     host: ""
     tls: {}
@@ -466,11 +412,8 @@ serviceMonitors:
   enabled: false
   labels: {}
   interval: "15s"
-  # Stamps a `cluster` label on this release's metrics via ServiceMonitor
-  # relabeling, so the Grafana Stack Health dashboard ($cluster) can scope per
-  # cluster. Set per release/cluster; keep it equal to the ClickHouse
-  # cluster_name (logstash CLUSTER_NAME) so Prometheus and DLQ panels agree.
-  # Empty = no cluster label added.
+  # Optional `cluster` label override. Defaults to global.clusterName so the
+  # Stack Health dashboard can scope metrics by deployment.
   clusterLabel: ""
 
 # -- Image pull secrets ------------------------------------------------------

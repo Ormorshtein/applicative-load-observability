@@ -56,7 +56,7 @@ def decompress_body(text: str) -> str:
     # payload ASCII-safe across cjson serialisation.
     if text.startswith(_GZIP_B64_PREFIX):
         try:
-            blob = base64.b64decode(text[len(_GZIP_B64_PREFIX):])
+            blob = base64.b64decode(text[len(_GZIP_B64_PREFIX) :])
             if _looks_gzip(blob):
                 return gzip.decompress(blob).decode("utf-8", errors="replace")
             if _looks_zlib(blob):

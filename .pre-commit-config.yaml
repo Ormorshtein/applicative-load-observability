@@ -7,6 +7,7 @@ repos:
       - id: check-yaml
       - id: check-merge-conflict
       - id: check-added-large-files
+      - id: fix-byte-order-marker
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.9.0

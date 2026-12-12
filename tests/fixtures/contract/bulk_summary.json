@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "event_id": "5b0c9e7a2f6d4c1e",
+  "ts": 1762600000.123,
+  "cluster": "prod-a",
+  "method": "POST",
+  "path": "/logs-app/_bulk",
+  "op": "_bulk",
+  "status": 200,
+  "upstream_ms": 184.0,
+  "req_bytes": 52428800,
+  "resp_bytes": 7340032,
+  "identity": {
+    "username": "ingest-svc",
+    "user_agent": "elastic-transport-python/8.13",
+    "app_name": "",
+    "labels": { "team": "payments" }
+  },
+  "request_body": "{\"_alo_bulk_summary\":{\"groups\":[{\"action\":\"index\",\"index\":\"logs-app\",\"pipeline\":\"parse\",\"routing\":false,\"id\":\"auto\",\"count\":48000,\"bytes\":51200000,\"max\":4100}]}}",
+  "request_truncated": false,
+  "resp_head": "{\"took\":171,\"errors\":false,\"items\":[{\"index\":{\"_index\":\"logs-app\",\"_id\":\"1\",\"_version\":1,\"result\":\"created\",\"_shards\":{\"total\":2,\"successful\":2,\"failed\":0}",
+  "resp_gzip": false,
+  "resp_windows": null,
+  "degraded": null
+}

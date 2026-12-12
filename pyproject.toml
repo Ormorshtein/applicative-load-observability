@@ -1,12 +1,11 @@
 [project]
 name = "applicative-load-observability"
-version = "2.1.21"
+version = "3.0.0"
 description = "Applicative load observability for Elasticsearch (analytics sink: ClickHouse)"
 requires-python = ">=3.11"
 dependencies = [
-    "fastapi==0.115.12",
-    "uvicorn[standard]==0.34.2",
-    "prometheus-fastapi-instrumentator==7.0.2",
+    "confluent-kafka>=2.6.0",
+    "prometheus-client>=0.21.0",
 ]
 
 [project.optional-dependencies]
@@ -34,7 +33,7 @@ target-version = "py311"
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["analyzer", "clickhouse_setup", "grafana", "shared"]
+known-first-party = ["analyzer", "clickhouse_setup", "grafana", "tools"]
 
 [tool.mypy]
 python_version = "3.11"

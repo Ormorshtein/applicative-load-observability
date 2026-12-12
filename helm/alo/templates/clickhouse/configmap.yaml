@@ -19,6 +19,18 @@ data:
         </default>
       </users>
     </clickhouse>
+  03-kafka.xml: |
+    <clickhouse>
+      <kafka>
+        <security_protocol from_env="CLICKHOUSE_KAFKA_SECURITY_PROTOCOL"/>
+        <sasl_mechanisms from_env="CLICKHOUSE_KAFKA_SASL_MECHANISM"/>
+        <sasl_username from_env="CLICKHOUSE_KAFKA_USERNAME"/>
+        <sasl_password from_env="CLICKHOUSE_KAFKA_PASSWORD"/>
+        {{- if eq (include "alo.kafkaCaEnabled" .) "true" }}
+        <ssl_ca_location from_env="CLICKHOUSE_KAFKA_SSL_CA_LOCATION"/>
+        {{- end }}
+      </kafka>
+    </clickhouse>
   {{- if .Values.clickhouse.cluster.enabled }}
   01-cluster.xml: |
     <clickhouse>

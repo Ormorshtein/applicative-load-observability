@@ -8,19 +8,19 @@ percentiles — similar in spirit to `cassandra-stress`.
 
 ```bash
 # List available workloads
-python tools/stress/stress.py --list
+python -m tools.stress --list
 
 # Mixed traffic, 20 threads, unlimited rate, 60 seconds
-python tools/stress/stress.py --workload mixed --threads 20 --duration 60
+python -m tools.stress --workload mixed --threads 20 --duration 60
 
 # Script-heavy stress, capped at 500 ops/s
-python tools/stress/stress.py --workload script --rate 500 --threads 10 --duration 120
+python -m tools.stress --workload script --rate 500 --threads 10 --duration 120
 
 # Maximize bulk throughput — 50 threads, no rate limit
-python tools/stress/stress.py --workload bulk --rate 0 --threads 50 --duration 120
+python -m tools.stress --workload bulk --rate 0 --threads 50 --duration 120
 
 # With warmup (metrics reset after the warmup phase)
-python tools/stress/stress.py --workload mixed --threads 20 --duration 60 --warmup 10
+python -m tools.stress --workload mixed --threads 20 --duration 60 --warmup 10
 ```
 
 ## Workload Profiles
@@ -49,6 +49,8 @@ the base score. See [docs/ARCHITECTURE.md §2.3–2.4](../../docs/ARCHITECTURE.m
 | `runtime` | 3 `runtime_mappings` with scripts | `has_runtime_mapping` (×1.5), `has_script` (×1.5) |
 | `geo` | 2 `geo_distance` + 2 `geo_bounding_box` | `has_geo` (×1.2) — bbox is counted but excluded from the indicator |
 | `bulk` | 300–500 doc `_bulk` batches | none — `_bulk` scores on volume only |
+| `large-response` | Fetches up to 5,000 full documents in each search response |
+| `msearch` | Sends ten searches in one NDJSON `_msearch` request |
 | `ubq` | `_update_by_query` with `match_all` + script | `has_script` (×1.5), plus `docs_affected` volume |
 
 Actual scores depend on the baselines in force (static or dynamically calibrated from

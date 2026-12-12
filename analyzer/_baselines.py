@@ -35,9 +35,9 @@ _QUERY_WINDOW = os.environ.get("BASELINE_QUERY_WINDOW", "1 HOUR")
 _CH_QUERY_TIMEOUT = 5
 
 _STATIC: dict[str, float] = {
-    "took_ms":       float(os.environ.get("STRESS_BASELINE_TOOK_MS", "100")),
-    "hits":          float(os.environ.get("STRESS_BASELINE_HITS", "500")),
-    "shards_total":  float(os.environ.get("STRESS_BASELINE_SHARDS_TOTAL", "5")),
+    "took_ms": float(os.environ.get("STRESS_BASELINE_TOOK_MS", "100")),
+    "hits": float(os.environ.get("STRESS_BASELINE_HITS", "500")),
+    "shards_total": float(os.environ.get("STRESS_BASELINE_SHARDS_TOTAL", "5")),
     "docs_affected": float(os.environ.get("STRESS_BASELINE_DOCS_AFFECTED", "500")),
 }
 
@@ -82,8 +82,7 @@ def _fetch_p50() -> dict[str, float]:
         f"FORMAT JSON"
     )
     url = f"{_CH_URL.rstrip('/')}/?database={_CH_DATABASE}"
-    req = urllib.request.Request(url, data=sql.encode(),
-                                 headers=_build_headers(), method="POST")
+    req = urllib.request.Request(url, data=sql.encode(), headers=_build_headers(), method="POST")
 
     ssl_ctx = _build_ssl_context()
     with urllib.request.urlopen(req, timeout=_CH_QUERY_TIMEOUT, context=ssl_ctx) as resp:

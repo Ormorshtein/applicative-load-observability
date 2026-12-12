@@ -92,6 +92,12 @@ spec:
             {{- end }}
             - name: CLICKHOUSE_INSECURE
               value: {{ include "alo.clickhouseInsecure" . | quote }}
+            - name: CLICKHOUSE_KAFKA_BROKERS
+              value: {{ .Values.kafka.brokers | quote }}
+            - name: CLICKHOUSE_KAFKA_RESULTS_TOPIC
+              value: {{ .Values.kafka.resultsTopic | quote }}
+            - name: CLICKHOUSE_KAFKA_GROUP
+              value: {{ .Values.kafka.clickhouseGroupId | quote }}
             {{- with (include "alo.clickhouseClusterName" .) }}
             - name: CLICKHOUSE_CLUSTER
               value: {{ . | quote }}

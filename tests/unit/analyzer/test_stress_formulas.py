@@ -30,8 +30,12 @@ class TestNormalize:
 class TestCalcStress:
     def _ctx(self, **kw) -> StressContext:
         defaults = dict(
-            es_took_ms=100, gateway_took_ms=100, hits=500,
-            shards_total=5, docs_affected=500, bulk_doc_count=500,
+            es_took_ms=100,
+            gateway_took_ms=100,
+            hits=500,
+            shards_total=5,
+            docs_affected=500,
+            bulk_doc_count=500,
         )
         defaults.update(kw)
         return StressContext(**defaults)
@@ -166,7 +170,9 @@ class TestCalcStress:
         """10 bool clauses (threshold=4) adds logarithmic bonus."""
         ctx = self._ctx()
         score_no, _, _ = calc_stress("_search", ctx)
-        score_with, bonuses, _ = calc_stress("_search", ctx, clause_counts=_counts(bool_must_count=10))
+        score_with, bonuses, _ = calc_stress(
+            "_search", ctx, clause_counts=_counts(bool_must_count=10)
+        )
         expected_bonus = min(0.10 * math.log(1 + 6), 0.50)
         assert score_with == pytest.approx(score_no + expected_bonus)
         assert "bool_total" in bonuses
@@ -175,7 +181,9 @@ class TestCalcStress:
         """3 clauses (below threshold=4) produces no bonus."""
         ctx = self._ctx()
         score_base, _, _ = calc_stress("_search", ctx)
-        score_with, bonuses, _ = calc_stress("_search", ctx, clause_counts=_counts(bool_must_count=3))
+        score_with, bonuses, _ = calc_stress(
+            "_search", ctx, clause_counts=_counts(bool_must_count=3)
+        )
         assert score_with == pytest.approx(score_base)
         assert "bool_total" not in bonuses
 
@@ -190,7 +198,9 @@ class TestCalcStress:
         """Bulk operations get no clause bonus."""
         ctx = self._ctx()
         score_no, _, _ = calc_stress("_bulk", ctx)
-        score_with, bonuses, _ = calc_stress("_bulk", ctx, clause_counts=_counts(bool_must_count=20))
+        score_with, bonuses, _ = calc_stress(
+            "_bulk", ctx, clause_counts=_counts(bool_must_count=20)
+        )
         assert score_no == score_with
         assert bonuses == {}
 
@@ -200,19 +210,24 @@ class TestCalcStress:
         base = 0.50 * 1.0 + 0.15 * 1.0 + 0.35 * 1.0
         bonus = min(0.10 * math.log(1 + 6), 0.50)
         expected = (base + bonus) * 1.5
-        score, _, _ = calc_stress("_search", ctx, stress_multiplier=1.5, clause_counts=_counts(bool_must_count=10))
+        score, _, _ = calc_stress(
+            "_search", ctx, stress_multiplier=1.5, clause_counts=_counts(bool_must_count=10)
+        )
         assert score == pytest.approx(expected)
 
     # -- continuous bonuses per clause type --------------------------------
 
-    @pytest.mark.parametrize("key,count,threshold", [
-        ("agg_clause_count",      7, 3),
-        ("wildcard_clause_count", 4, 1),
-        ("nested_clause_count",   3, 1),
-        ("fuzzy_clause_count",    3, 1),
-        ("knn_clause_count",      3, 1),
-        ("script_clause_count",   3, 1),
-    ])
+    @pytest.mark.parametrize(
+        "key,count,threshold",
+        [
+            ("agg_clause_count", 7, 3),
+            ("wildcard_clause_count", 4, 1),
+            ("nested_clause_count", 3, 1),
+            ("fuzzy_clause_count", 3, 1),
+            ("knn_clause_count", 3, 1),
+            ("script_clause_count", 3, 1),
+        ],
+    )
     def test_continuous_bonus(self, key, count, threshold):
         """Each clause type above its threshold adds a logarithmic bonus."""
         ctx = self._ctx()
@@ -226,8 +241,9 @@ class TestCalcStress:
         """Geo vertex bonus scales with vertex count."""
         ctx = self._ctx()
         score_base, _, _ = calc_stress("_search", ctx)
-        score_with, bonuses, _ = calc_stress("_search", ctx,
-            clause_counts=_counts(geo_vertex_count=200))
+        score_with, bonuses, _ = calc_stress(
+            "_search", ctx, clause_counts=_counts(geo_vertex_count=200)
+        )
         expected_bonus = min(0.12 * math.log(1 + 200 - 10), 0.60)
         assert score_with == pytest.approx(score_base + expected_bonus)
         assert "geo_vertex_count" in bonuses
@@ -236,28 +252,32 @@ class TestCalcStress:
         """Vertex count at or below threshold adds no bonus."""
         ctx = self._ctx()
         score_base, _, _ = calc_stress("_search", ctx)
-        score_with, _, _ = calc_stress("_search", ctx,
-            clause_counts=_counts(geo_vertex_count=10))
+        score_with, _, _ = calc_stress("_search", ctx, clause_counts=_counts(geo_vertex_count=10))
         assert score_with == pytest.approx(score_base)
 
     def test_terms_values_bonus(self):
         """Terms values above threshold 50 adds bonus."""
         ctx = self._ctx()
         score_base, _, _ = calc_stress("_search", ctx)
-        score_with, bonuses, _ = calc_stress("_search", ctx, clause_counts=_counts(terms_values_count=150))
+        score_with, bonuses, _ = calc_stress(
+            "_search", ctx, clause_counts=_counts(terms_values_count=150)
+        )
         expected_bonus = min(0.10 * math.log(1 + 100), 0.50)  # threshold 50, excess 100
         assert score_with == pytest.approx(score_base + expected_bonus)
         assert "terms_values_count" in bonuses
 
-    @pytest.mark.parametrize("key,at_threshold", [
-        ("agg_clause_count",      3),
-        ("wildcard_clause_count", 1),
-        ("nested_clause_count",   1),
-        ("fuzzy_clause_count",    1),
-        ("knn_clause_count",      1),
-        ("script_clause_count",   1),
-        ("terms_values_count",    50),
-    ])
+    @pytest.mark.parametrize(
+        "key,at_threshold",
+        [
+            ("agg_clause_count", 3),
+            ("wildcard_clause_count", 1),
+            ("nested_clause_count", 1),
+            ("fuzzy_clause_count", 1),
+            ("knn_clause_count", 1),
+            ("script_clause_count", 1),
+            ("terms_values_count", 50),
+        ],
+    )
     def test_at_threshold_no_bonus(self, key, at_threshold):
         """Count exactly at the threshold produces no bonus."""
         ctx = self._ctx()
@@ -269,15 +289,22 @@ class TestCalcStress:
         """Extreme count on any clause type caps at 0.50."""
         ctx = self._ctx()
         score_base, _, _ = calc_stress("_search", ctx)
-        score_with, _, _ = calc_stress("_search", ctx, clause_counts=_counts(agg_clause_count=10000))
+        score_with, _, _ = calc_stress(
+            "_search", ctx, clause_counts=_counts(agg_clause_count=10000)
+        )
         assert score_with == pytest.approx(score_base + 0.50)
 
     def test_continuous_bonuses_ignored_for_bulk(self):
         """Bulk operations skip all continuous bonuses."""
         ctx = self._ctx()
         score_no, _, _ = calc_stress("_bulk", ctx)
-        score_with, bonuses, _ = calc_stress("_bulk", ctx, clause_counts=_counts(
-            agg_clause_count=20, wildcard_clause_count=10, nested_clause_count=5))
+        score_with, bonuses, _ = calc_stress(
+            "_bulk",
+            ctx,
+            clause_counts=_counts(
+                agg_clause_count=20, wildcard_clause_count=10, nested_clause_count=5
+            ),
+        )
         assert score_no == score_with
         assert bonuses == {}
 
@@ -285,12 +312,16 @@ class TestCalcStress:
         """Multiple clause types compound additively, then multiplier applies."""
         ctx = self._ctx()
         base = 0.50 * 1.0 + 0.15 * 1.0 + 0.35 * 1.0
-        clause_bonus = min(0.10 * math.log(1 + 6), 0.50)   # bool 10, threshold 4
-        agg_bonus = min(0.10 * math.log(1 + 4), 0.50)      # agg 7, threshold 3
+        clause_bonus = min(0.10 * math.log(1 + 6), 0.50)  # bool 10, threshold 4
+        agg_bonus = min(0.10 * math.log(1 + 4), 0.50)  # agg 7, threshold 3
         wildcard_bonus = min(0.10 * math.log(1 + 3), 0.50)  # wildcard 4, threshold 1
         expected = (base + clause_bonus + agg_bonus + wildcard_bonus) * 1.5
-        score, bonuses, _ = calc_stress("_search", ctx, stress_multiplier=1.5, clause_counts=_counts(
-            bool_must_count=10, agg_clause_count=7, wildcard_clause_count=4))
+        score, bonuses, _ = calc_stress(
+            "_search",
+            ctx,
+            stress_multiplier=1.5,
+            clause_counts=_counts(bool_must_count=10, agg_clause_count=7, wildcard_clause_count=4),
+        )
         assert score == pytest.approx(expected)
         assert len(bonuses) == 3
 

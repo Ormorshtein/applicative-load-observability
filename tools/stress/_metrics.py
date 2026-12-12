@@ -3,8 +3,8 @@
 import time
 from collections import defaultdict
 
-from _helpers import LatencyTracker as _BaseTracker
-from _helpers import _percentile
+from tools.common import LatencyTracker as _BaseTracker
+from tools.common import percentile as _percentile
 
 
 def _fmt_ms(ms: float) -> str:
@@ -16,6 +16,7 @@ def _fmt_ms(ms: float) -> str:
 # ---------------------------------------------------------------------------
 # Extended tracker with error tracking and snapshots
 # ---------------------------------------------------------------------------
+
 
 class LatencyTracker(_BaseTracker):
     """Thread-safe per-operation latency and error tracker."""
@@ -55,7 +56,11 @@ class LatencyTracker(_BaseTracker):
         return self._total / e if e > 0.01 else 0.0
 
     def record_with_status(
-        self, op: str, latency_ms: float, status: int, body: bytes = b"",
+        self,
+        op: str,
+        latency_ms: float,
+        status: int,
+        body: bytes = b"",
     ) -> None:
         """Record latency plus status/error tracking."""
         is_err = status == 0 or status >= 400
@@ -98,6 +103,7 @@ class LatencyTracker(_BaseTracker):
 # Formatters
 # ---------------------------------------------------------------------------
 
+
 def format_live(snap: dict, duration: int, target_rate: int, threads: int) -> str:
     """Single-line live progress for terminal overwrite."""
     e, r, t = snap["elapsed"], snap["rate"], snap["total"]
@@ -106,8 +112,10 @@ def format_live(snap: dict, duration: int, target_rate: int, threads: int) -> st
     rate_part = f"{r:,.0f} ops/s"
     if target_rate > 0:
         rate_part += f" (target: {target_rate:,})"
-    return (f"  [{e:.0f}s / {duration}s]  threads: {threads}  |  "
-            f"{rate_part}  |  total: {t:,}  |  errors: {err_pct:.1f}%")
+    return (
+        f"  [{e:.0f}s / {duration}s]  threads: {threads}  |  "
+        f"{rate_part}  |  total: {t:,}  |  errors: {err_pct:.1f}%"
+    )
 
 
 def format_report(snap: dict, label: str = "") -> str:
@@ -117,13 +125,14 @@ def format_report(snap: dict, label: str = "") -> str:
     w = 80
     sep = "=" * w
     lines = [
-        f"\n{sep}", title, sep,
+        f"\n{sep}",
+        title,
+        sep,
         f"  Total ops:    {snap['total']:>12,}",
         f"  Throughput:   {snap['rate']:>12,.1f} ops/s",
         f"  Errors:       {snap['errors']:>12,}",
         sep,
-        f"  {'Operation':<24} {'Count':>9} {'Err':>6}"
-        f"  {'p50':>8} {'p95':>8} {'p99':>8} {'Max':>8}",
+        f"  {'Operation':<24} {'Count':>9} {'Err':>6}  {'p50':>8} {'p95':>8} {'p99':>8} {'Max':>8}",
         f"  {'-' * (w - 4)}",
     ]
     for op, s in snap["ops"].items():
@@ -132,11 +141,13 @@ def format_report(snap: dict, label: str = "") -> str:
             f"  {_fmt_ms(s['p50']):>8} {_fmt_ms(s['p95']):>8}"
             f"  {_fmt_ms(s['p99']):>8} {_fmt_ms(s['max']):>8}"
         )
-    lines.extend([
-        f"  {'-' * (w - 4)}",
-        f"  {'TOTAL':<24} {snap['total']:>9,} {snap['errors']:>6}",
-        sep,
-    ])
+    lines.extend(
+        [
+            f"  {'-' * (w - 4)}",
+            f"  {'TOTAL':<24} {snap['total']:>9,} {snap['errors']:>6}",
+            sep,
+        ]
+    )
     if snap.get("error_samples"):
         lines.append(f"\n  Error samples (first {len(snap['error_samples'])}):")
         lines.append(f"  {'-' * (w - 4)}")

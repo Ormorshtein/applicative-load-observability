@@ -19,14 +19,17 @@ jobs:
       - name: Install dependencies
         run: uv pip install --system -e ".[dev]"
 
-      - name: Ruff check
-        run: ruff check .
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
 
-      - name: Ruff format check
-        run: ruff format --check .
+      - name: Lint
+        run: ./scripts/ci.sh lint
 
-      - name: Mypy
-        run: mypy analyzer/
+      - name: Validate Helm chart
+        run: ./scripts/ci.sh chart
+
+      - name: Typecheck
+        run: ./scripts/ci.sh typecheck
 
   test:
     runs-on: ubuntu-latest
@@ -41,4 +44,4 @@ jobs:
         run: uv pip install --system -e ".[dev]"
 
       - name: Run unit tests
-        run: pytest tests/unit/ --cov=analyzer --cov-report=term-missing
+        run: ./scripts/ci.sh test

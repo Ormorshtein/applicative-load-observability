@@ -1,4 +1,7 @@
 {{- if .Values.gateway.enabled }}
+{{- if and (ne .Values.gateway.capture.mode "off") (or (not .Values.global.clusterName) (eq .Values.global.clusterName "default")) }}
+{{- fail "global.clusterName must be unique and non-default when gateway capture is enabled" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -8,6 +11,11 @@ metadata:
     {{- include "alo.selectorLabels" (dict "ctx" . "component" "gateway") | nindent 4 }}
 spec:
   replicas: {{ .Values.gateway.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       {{- include "alo.selectorLabels" (dict "ctx" . "component" "gateway") | nindent 6 }}
@@ -16,12 +24,12 @@ spec:
       labels:
         {{- include "alo.labels" . | nindent 8 }}
         {{- include "alo.selectorLabels" (dict "ctx" . "component" "gateway") | nindent 8 }}
+      {{- with .Values.gateway.podAnnotations }}
       annotations:
-        checksum/nginx-config: {{ include (print .Template.BasePath "/gateway/configmap.yaml") . | sha256sum }}
-        {{- with .Values.gateway.podAnnotations }}
         {{- toYaml . | nindent 8 }}
-        {{- end }}
+      {{- end }}
     spec:
+      terminationGracePeriodSeconds: 30
       serviceAccountName: {{ include "alo.serviceAccountName" . }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
@@ -29,38 +37,89 @@ spec:
       {{- end }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
-      initContainers:
-        - name: resolve-dns
-          image: "{{ .Values.gateway.image.repository }}:{{ .Values.gateway.image.tag | default .Chart.AppVersion }}"
-          command: ["sh", "-c"]
-          args:
-            - |
-              {{- if .Values.gateway.dnsResolver }}
-              RESOLVER="{{ .Values.gateway.dnsResolver }}"
-              {{- else }}
-              RESOLVER=$(awk '/^nameserver/{print $2; exit}' /etc/resolv.conf)
-              {{- end }}
-              sed "s/__DNS_RESOLVER__/$RESOLVER/g" /config-template/nginx.conf > /config/nginx.conf
-          resources:
-            {{- toYaml .Values.gateway.initResources | nindent 12 }}
-          volumeMounts:
-            - name: nginx-config-template
-              mountPath: /config-template
-              readOnly: true
-            - name: nginx-config-resolved
-              mountPath: /config
       containers:
         - name: gateway
           image: "{{ .Values.gateway.image.repository }}:{{ .Values.gateway.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.gateway.image.pullPolicy }}
-          command: ["/usr/local/openresty/bin/openresty", "-g", "daemon off;"]
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           env:
-            - name: PIPELINE_URL
-              value: {{ include "alo.logstashUrl" . | quote }}
+            - name: ELASTICSEARCH_HOST
+              value: {{ include "alo.gatewayElasticsearchHost" . | quote }}
+            - name: ELASTICSEARCH_SCHEME
+              value: {{ include "alo.gatewayElasticsearchScheme" . | quote }}
+            - name: ELASTICSEARCH_TLS_NAME
+              value: {{ include "alo.gatewayElasticsearchTlsName" . | quote }}
+            - name: ELASTICSEARCH_CA_CERT
+              value: {{ ternary "/etc/ssl/es/ca.crt" "/etc/ssl/cert.pem" (eq (include "alo.gatewayEsCaEnabled" .) "true") | quote }}
+            - name: ELASTICSEARCH_TLS_VERIFY
+              value: {{ ternary "off" "on" .Values.gateway.elasticsearch.tls.insecureSkipVerify | quote }}
+            - name: GATEWAY_PORT
+              value: {{ .Values.gateway.port | quote }}
+            - name: WORKER_PROCESSES
+              value: {{ .Values.gateway.workerProcesses | quote }}
+            - name: WORKER_CONNECTIONS
+              value: {{ .Values.gateway.workerConnections | quote }}
             - name: CLUSTER_NAME
               value: {{ .Values.global.clusterName | quote }}
+            - name: CLIENT_BODY_BUFFER_SIZE
+              value: {{ .Values.gateway.clientBodyBufferSize | quote }}
+            - name: ERROR_LOG_LEVEL
+              value: {{ .Values.gateway.errorLogLevel | quote }}
+            - name: PROXY_READ_TIMEOUT
+              value: {{ .Values.gateway.proxyReadTimeout | quote }}
+            - name: PROXY_CONNECT_TIMEOUT
+              value: {{ .Values.gateway.proxyConnectTimeout | quote }}
+            - name: ALO_CAPTURE_MODE
+              value: {{ .Values.gateway.capture.mode | quote }}
+            - name: ALO_RESP_HEAD_BYTES
+              value: {{ .Values.gateway.capture.responseHeadBytes | quote }}
+            - name: ALO_REQ_KEEP_MAX_BYTES
+              value: {{ .Values.gateway.capture.requestKeepMaxBytes | quote }}
+            - name: ALO_INLINE_MAX_BYTES
+              value: {{ .Values.gateway.capture.inlineMaxBytes | quote }}
+            - name: ALO_INFLIGHT_BUDGET_BYTES
+              value: {{ .Values.gateway.capture.inflightBudgetBytes | quote }}
+            - name: ALO_KAFKA_MAX_MESSAGE_BYTES
+              value: {{ .Values.gateway.capture.kafkaMaxMessageBytes | quote }}
+            - name: ALO_MSEARCH_MAX_WINDOWS
+              value: {{ .Values.gateway.capture.msearchMaxWindows | quote }}
+            - name: ALO_MSEARCH_WINDOW_BYTES
+              value: {{ .Values.gateway.capture.msearchWindowBytes | quote }}
+            - name: ALO_STRIP_THREADS
+              value: {{ .Values.gateway.stripThreads | quote }}
+            - name: ALO_STRIP_MAX_QUEUE
+              value: {{ .Values.gateway.stripMaxQueue | quote }}
+            - name: ALO_SPOOL_DIR
+              value: /tmp/nginx/alo_spool
+            - name: ALO_KAFKA_BROKERS
+              value: {{ .Values.kafka.brokers | quote }}
+            - name: ALO_KAFKA_TOPIC_EVENTS
+              value: {{ .Values.kafka.eventsTopic | quote }}
+            - name: ALO_KAFKA_SECURITY_PROTOCOL
+              value: {{ .Values.kafka.securityProtocol | quote }}
+            - name: ALO_KAFKA_SASL_MECHANISM
+              value: {{ .Values.kafka.saslMechanism | quote }}
+            - name: ALO_KAFKA_TLS_VERIFY
+              value: {{ .Values.kafka.tls.verify | quote }}
+            - name: ALO_KAFKA_CA_CERT
+              value: {{ ternary "/etc/ssl/kafka/ca.crt" "/etc/ssl/cert.pem" (eq (include "alo.kafkaCaEnabled" .) "true") | quote }}
+            {{- if eq (include "alo.kafkaAuthEnabled" .) "true" }}
+            - name: ALO_KAFKA_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "alo.kafkaAuthSecretName" . }}
+                  key: username
+            - name: ALO_KAFKA_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "alo.kafkaAuthSecretName" . }}
+                  key: password
+            {{- end }}
+            {{- if .Values.gateway.dnsResolver }}
+            - name: DNS_RESOLVER
+              value: {{ .Values.gateway.dnsResolver | quote }}
+            {{- end }}
             {{- if eq (include "alo.gatewayEsAuthEnabled" .) "true" }}
             {{- $authType := include "alo.gatewayEsAuthType" . }}
             {{- if eq $authType "basic" }}
@@ -89,11 +148,9 @@ spec:
             - name: http
               containerPort: {{ .Values.gateway.port }}
               protocol: TCP
-            {{- if .Values.gateway.exporter.enabled }}
             - name: lua-metrics
-              containerPort: {{ .Values.gateway.exporter.stubStatusPort }}
+              containerPort: 9145
               protocol: TCP
-            {{- end }}
           {{- if .Values.gateway.probes.enabled }}
           livenessProbe:
             tcpSocket:
@@ -106,18 +163,23 @@ spec:
             initialDelaySeconds: {{ .Values.gateway.probes.readiness.initialDelaySeconds | default 5 }}
             periodSeconds: {{ .Values.gateway.probes.readiness.periodSeconds | default 5 }}
           {{- end }}
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep {{ .Values.gateway.preStopSleepSeconds }}; kill -QUIT 1"]
           volumeMounts:
             - name: nginx-tmp
               mountPath: /tmp/nginx
             - name: nginx-logs
               mountPath: /usr/local/openresty/nginx/logs
-            - name: nginx-config-resolved
-              mountPath: /usr/local/openresty/nginx/conf/nginx.conf
-              subPath: nginx.conf
-              readOnly: true
             {{- if eq (include "alo.gatewayEsCaEnabled" .) "true" }}
             - name: es-ca
               mountPath: /etc/ssl/es
+              readOnly: true
+            {{- end }}
+            {{- if eq (include "alo.kafkaCaEnabled" .) "true" }}
+            - name: kafka-ca
+              mountPath: /etc/ssl/kafka
               readOnly: true
             {{- end }}
           resources:
@@ -136,19 +198,23 @@ spec:
             {{- toYaml .Values.gateway.exporter.resources | nindent 12 }}
         {{- end }}
       volumes:
-        - name: nginx-config-template
-          configMap:
-            name: {{ include "alo.fullname" . }}-gateway-nginx
         - name: nginx-tmp
-          emptyDir: {}
+          emptyDir:
+            sizeLimit: {{ .Values.gateway.spoolSizeLimit | quote }}
         - name: nginx-logs
-          emptyDir: {}
-        - name: nginx-config-resolved
           emptyDir: {}
         {{- if eq (include "alo.gatewayEsCaEnabled" .) "true" }}
         - name: es-ca
           secret:
             secretName: {{ include "alo.gatewayEsCaSecretName" . }}
+        {{- end }}
+        {{- if eq (include "alo.kafkaCaEnabled" .) "true" }}
+        - name: kafka-ca
+          secret:
+            secretName: {{ include "alo.kafkaCaSecretName" . }}
+            items:
+              - key: ca.crt
+                path: ca.crt
         {{- end }}
       {{- include "alo.scheduling" .Values.gateway | nindent 6 }}
 {{- end }}

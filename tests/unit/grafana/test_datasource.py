@@ -35,8 +35,9 @@ class TestGenerateDatasourceYaml:
         assert _field(path, "port") == "9000"
 
     def test_explicit_http_protocol_and_port(self):
-        path = generate_datasource_yaml(clickhouse_url="http://clickhouse:80",
-                                        protocol="http", port=80)
+        path = generate_datasource_yaml(
+            clickhouse_url="http://clickhouse:80", protocol="http", port=80
+        )
         assert _field(path, "protocol") == "http"
         assert _field(path, "port") == "80"
 
@@ -53,6 +54,5 @@ class TestGenerateDatasourceYaml:
         assert _field(path, "path") is None
 
     def test_secure_override(self):
-        path = generate_datasource_yaml(clickhouse_url="http://clickhouse:8123",
-                                        secure=True)
+        path = generate_datasource_yaml(clickhouse_url="http://clickhouse:8123", secure=True)
         assert _field(path, "secure") == "true"

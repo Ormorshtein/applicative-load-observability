@@ -2,53 +2,101 @@
 
 ## 1. Overview
 
-ALO wraps any Elasticsearch deployment with a transparent observability pipeline. Every
-request that passes through the gateway is analyzed for load, stress-scored, and written
-to ClickHouse — with zero impact on the client and zero risk of cascading failure.
+ALO proxies Elasticsearch traffic and asynchronously records bounded observability
+events. Document content is stripped at the gateway in the default `strip` mode;
+the analyzer scores the retained structure and publishes flat records for ClickHouse.
 
-Two Elasticsearch-shaped things are involved; keeping them apart matters:
+Two storage systems have separate roles:
 
-* **Monitored ES** — the customer's cluster the gateway proxies. ALO never writes to it.
-* **ClickHouse** — the analytics sink ALO writes its observability rows to. Grafana reads
-  from here. (Before 2.0 the sink was Elasticsearch and the UI was Kibana; both are gone.)
+* **Monitored Elasticsearch** is the customer's cluster. ALO proxies requests to it
+  and never writes observability records there.
+* **ClickHouse** is ALO's analytics sink. Grafana reads raw, summary, and
+  dead-letter tables from it.
 
+```text
+Clients ──→ Gateway (OpenResty) ──→ Monitored Elasticsearch
+                 │
+                 └── Kafka: alo-gateway-events
+                         │
+                         ▼
+                      Analyzer
+                         │
+                         └── Kafka: alo-analyzer-results
+                                  │
+                                  ▼
+                         ClickHouse Kafka engine
+                         ├── alo_raw → alo_summary
+                         ├── alo_dead_letter
+                         └── alo_results_errors
+                                  │
+                                  ▼
+                                Grafana
+
+Prometheus scrapes gateway capture/strip metrics and analyzer processing metrics.
 ```
-┌─────────────┐     ┌──────────────────────────────────────┐     ┌──────────────────┐
-│   Client    │────▶│               GATEWAY                │────▶│    MONITORED     │
-│ (any app)   │◀────│   Nginx / OpenResty (pure proxy)     │◀────│  ELASTICSEARCH   │
-└─────────────┘     │                                      │     └──────────────────┘
-                    │  1. Forward request → ES             │
-                    │  2. Return ES response to client     │
-                    │  3. ngx.timer.at(0) → Logstash       │
-                    └──────────────┬───────────────────────┘
-                                   │ fire-and-forget POST
-                                   │ drop if Logstash down
-                                   ▼
-                    ┌──────────────────────────┐     ┌──────────────────────────────┐
-                    │        LOGSTASH          │     │       ANALYZER SERVICE       │
-                    │                          │     │       (Python / FastAPI)     │
-                    │  http input (:8080)      │     │                              │
-                    │       ↓                  │     │  - parse headers             │
-                    │  http filter ─POST─────────────▶  - parse path + body         │
-                    │       ↓      ◀─JSON record────────  - calc stress score       │
-                    │  clickhouse output       │     │  - return flat CH row(s)     │
-                    └──────────────┬───────────┘     └──────────────────────────────┘
-                                   │ insert
-                                   ▼
-                    ┌──────────────────────────┐          ┌──────────────────┐
-                    │        CLICKHOUSE        │◀─────────│     GRAFANA      │
-                    │  alo_raw                 │  reads   │   5 dashboards   │
-                    │  alo_summary (+ MV)      │          └──────────────────┘
-                    │  alo_dead_letter         │
-                    └──────────────────────────┘
 
-        Optional: PROMETHEUS scrapes gateway / analyzer / logstash / ClickHouse
-                  → Grafana "Stack Health" dashboard
-```
+Failures in Kafka, the analyzer, or ClickHouse do not change the Elasticsearch
+response path. Events may be dropped when gateway budgets or Kafka delivery fail;
+those outcomes are metered.
 
 ---
 
-## 2. Components
+## 2. V3 components
+
+### Gateway capture and privacy
+
+The gateway proxies requests directly to Elasticsearch. In the `log` phase, it
+emits a bounded schema-v2 event to `ALO_KAFKA_TOPIC_EVENTS`. The event contains
+operation, status, timings, byte counts, selected identity fields, and bounded
+response metadata. It never includes `Authorization`, cookies, or arbitrary request
+headers.
+
+`ALO_CAPTURE_MODE` supports `off`, `meta`, `strip`, and `raw`. `strip` is the
+default: request and response content are reduced before the event is produced.
+Large bodies are processed through the loopback-only processor at
+`127.0.0.1:9146` and the `alo_strip` worker thread pool; spooled request bodies use
+the gateway's private temporary volume. Queue, inline-size, message-size, and
+in-flight byte limits cause explicit degradation or a counted drop rather than
+unbounded memory growth.
+
+Gateway Kafka settings use the `ALO_KAFKA_*` environment variables. Supported
+security protocols are `PLAINTEXT`, `SSL`, `SASL_PLAINTEXT`, and `SASL_SSL`;
+SASL credentials and mechanism are configured separately. The Prometheus endpoint
+on port 9145 exports event, drop, degradation, partial-capture, and strip-budget
+metrics.
+
+### Analyzer and Kafka transport
+
+The analyzer consumes `alo-gateway-events` (configurable) with manual offset
+commits. It normalizes schema-v1/v2 events, parses bulk/search metadata, removes
+document fields as a privacy backstop, and fans `_msearch` windows into individual
+records. It publishes `{"kind":"record", ...}` or sanitized
+`{"kind":"dead_letter", ...}` messages to the results topic. Offsets are committed
+only after producer delivery is confirmed. `/health` and `/metrics` are served by
+the same process; analyzer counters report consumed events and produced records by
+kind.
+
+### ClickHouse ingestion and dashboards
+
+`clickhouse_setup` creates a Kafka-engine results queue, routing materialized
+views, an error/dead-letter stream, the raw table, and the existing summary
+materialized view. The ClickHouse Kafka client uses global server configuration
+for SASL/TLS; queue DDL does not embed credentials. In Compose and the internal
+Helm ClickHouse deployment, the configuration is populated from environment
+variables. External ClickHouse deployments must configure their own Kafka-engine
+client trust and authentication.
+
+Grafana dashboards are generated from the Python builders and committed under
+`helm/alo/files/`. The Stack Health dashboard uses gateway/analyzer Prometheus
+metrics and ClickHouse dead-letter records.
+
+---
+
+## Appendix A. Legacy v2 components
+
+> The following gateway, Logstash, and HTTP analyzer implementation notes describe
+> the pre-v3 pipeline. The current v3 path is documented above; these notes remain
+> only for migration context.
 
 ### 2.1 Gateway
 
@@ -700,14 +748,14 @@ Dashboard variable option queries are scoped to the dashboard time range and bou
 
 | Scenario | Component | Behavior |
 |----------|-----------|----------|
-| Logstash down | Gateway | Connect fails within `LOGSTASH_TIMEOUT_MS` → pcall → drop, `alo_gateway_events_dropped_total{reason="logstash_unreachable"}` |
-| Lua timer error | Gateway | pcall → silent drop, client unaffected |
-| ES upstream down / erroring | Gateway | Nginx returns the upstream error to the client; ALO adds nothing and swallows nothing |
-| Analyzer down | Logstash | http filter tags `_httprequestfailure` → `alo_dead_letter` |
-| Analyzer raises | Analyzer | HTTP 200 + `partial_error_record` → `alo_dead_letter` |
-| Unparsed operation | Logstash | `request_operation == "unknown"` → `alo_dead_letter` |
-| ClickHouse insert fails | Logstash | `automatic_retries` (3), then dropped — `save_on_failure => false` |
-| Malformed body | Analyzer | Best-effort partial record, HTTP 200 |
+| Kafka unavailable or send fails | Gateway | Proxy response is unaffected; event drop is counted in `alo_gateway_events_dropped_total` |
+| Strip queue full, budget exceeded, or processor error | Gateway | Capture degrades to bounded metadata or a partial event; degradation/partial counters increment |
+| Elasticsearch upstream error | Gateway | Nginx returns the upstream response/error to the client; ALO does not swallow it |
+| Analyzer crashes before committing | Analyzer | Input offsets remain uncommitted and are reprocessed after restart |
+| Malformed or unscorable event | Analyzer | Sanitized `kind="dead_letter"` result is produced; raw event bodies are not copied |
+| Analyzer result delivery fails | Analyzer | Offsets are not committed; the runner exits with an explicit delivery error |
+| Malformed ClickHouse Kafka message | ClickHouse | Error-stream MV stores bounded error metadata and a digest, not the raw Kafka payload |
+| ClickHouse ingestion unavailable | ClickHouse | Kafka-engine consumption stalls/retries; the Kafka topic retains results for later consumption |
 
 **Rule:** failures in the observability pipeline never propagate upstream. The client
 always gets its ES response.
@@ -719,12 +767,12 @@ always gets its ES response.
 | Decision | Rationale |
 |----------|-----------|
 | Nginx/OpenResty as gateway | Battle-tested, C-speed proxying, no bottleneck risk |
-| Gateway does zero parsing | All logic in Python — easier to test, change, reason about |
-| Gateway sends raw headers | No Lua auth/provider extraction; Python handles it |
-| Fire-and-forget after response | Zero client latency impact |
-| Drop > degrade | No queue in the gateway, instant drop if Logstash is unavailable |
-| Logstash as pipeline | HTTP input, `logstash-filter-http` call to the analyzer, CH output — see [Rationale](RATIONALE.md#2-the-pipeline) for why, and for the embedded Ruby filters this glosses over |
-| Analyzer is stateless | Single-purpose endpoints, trivially testable |
+| Bounded capture and stripping in the gateway | Removes document bodies before Kafka while keeping heavy body processing off the Nginx event loop |
+| Identity allowlist, not raw headers | Prevents authorization tokens, cookies, and arbitrary headers from entering Kafka |
+| Kafka between gateway, analyzer, and ClickHouse | Decouples the proxy response path from analysis and ingestion |
+| At-least-once analyzer delivery | Manual offsets are committed only after result delivery succeeds |
+| Degrade before unbounded work | Per-event, queue, and in-flight limits keep gateway memory and work bounded |
+| Analyzer is a Kafka worker | Pure Python parsing/scoring stays independently testable and separately deployable |
 | ClickHouse as sink | Columnar store sized for high-cardinality analytics; raw TTL + AggregatingMergeTree summary give short-term detail and long-term trend at bounded cost, without touching the monitored ES |
 | Flat snake_case record | Column-per-field maps directly onto ClickHouse — no nested-type gymnastics, no mapping explosion |
 | Template by scalar-scrubbing | Language-agnostic, no query schema knowledge required |
@@ -758,7 +806,11 @@ stored copy is shortened.
 
 ---
 
-## 8. Repository structure
+## Appendix B. Legacy v2 repository and environment reference
+
+> The tree and environment table below are retained for historical migration context
+> and do not describe the v3 deployment. Use `README.md`, `docs/HELM.md`, and
+> `.env.example` for current setup and configuration.
 
 ```
 applicative-load-observability/

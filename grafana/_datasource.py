@@ -1,4 +1,4 @@
-﻿"""Grafana datasource provisioning helpers (ClickHouse)."""
+"""Grafana datasource provisioning helpers (ClickHouse)."""
 
 import os
 import textwrap
@@ -26,17 +26,19 @@ def _parse_host(url: str) -> tuple[str, int, bool]:
     return host, port, secure
 
 
-def generate_datasource_yaml(clickhouse_url: str = "http://clickhouse:8123",
-                             database: str = "alo",
-                             native_port: int = 9000,
-                             username: str = "default",
-                             password: str = "",
-                             insecure_skip_verify: bool = False,
-                             ch_ca_cert: str = "",
-                             protocol: str = "",
-                             port: int = 0,
-                             path: str = "",
-                             secure: bool | None = None) -> str:
+def generate_datasource_yaml(
+    clickhouse_url: str = "http://clickhouse:8123",
+    database: str = "alo",
+    native_port: int = 9000,
+    username: str = "default",
+    password: str = "",
+    insecure_skip_verify: bool = False,
+    ch_ca_cert: str = "",
+    protocol: str = "",
+    port: int = 0,
+    path: str = "",
+    secure: bool | None = None,
+) -> str:
     """Write the ClickHouse datasource provisioning YAML.
 
     ``protocol``/``port``/``secure`` are the primary controls. ``native_port``
@@ -49,12 +51,13 @@ def generate_datasource_yaml(clickhouse_url: str = "http://clickhouse:8123",
         protocol = "native" if native_port else "http"
     if not port:
         port = (native_port if protocol == "native" else 0) or (
-            http_port if protocol == "http" else native_port)
+            http_port if protocol == "http" else native_port
+        )
     if secure is None:
         secure = url_secure
     path_line = f"\n              path: {path}" if path else ""
     cert_pem = _read_cert(ch_ca_cert)
-    tls_auth = f"\n              tlsAuthWithCACert: true" if cert_pem else ""
+    tls_auth = "\n              tlsAuthWithCACert: true" if cert_pem else ""
     if cert_pem:
         indented = "\n".join(f"                {ln}" for ln in cert_pem.splitlines())
         secure_extra = f"\n              tlsCACert: |\n{indented}"

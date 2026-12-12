@@ -1,10 +1,10 @@
 """Path / URL extraction — parse ES operation and target index from request path."""
 
 _METHOD_DISPATCH = {
-    "GET":    "get",
-    "HEAD":   "get",
-    "PUT":    "index",
-    "POST":   "index",
+    "GET": "get",
+    "HEAD": "get",
+    "PUT": "index",
+    "POST": "index",
     "DELETE": "delete",
 }
 

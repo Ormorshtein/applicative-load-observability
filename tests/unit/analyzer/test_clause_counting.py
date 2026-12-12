@@ -15,12 +15,16 @@ class TestCountClauses:
         assert counts["bool_must_count"] == 1
 
     def test_bool_with_all_sub_clauses(self):
-        body = {"query": {"bool": {
-            "must": [{"term": {"a": 1}}, {"term": {"b": 2}}],
-            "should": [{"term": {"c": 3}}],
-            "filter": [{"range": {"d": {"gte": 0}}}],
-            "must_not": [{"term": {"e": 4}}, {"term": {"f": 5}}, {"term": {"g": 6}}],
-        }}}
+        body = {
+            "query": {
+                "bool": {
+                    "must": [{"term": {"a": 1}}, {"term": {"b": 2}}],
+                    "should": [{"term": {"c": 3}}],
+                    "filter": [{"range": {"d": {"gte": 0}}}],
+                    "must_not": [{"term": {"e": 4}}, {"term": {"f": 5}}, {"term": {"g": 6}}],
+                }
+            }
+        }
         counts = count_clauses(body)
         assert counts["bool_clause_count"] == 1
         assert counts["bool_must_count"] == 2
@@ -34,20 +38,28 @@ class TestCountClauses:
         assert counts["bool_must_count"] == 1
 
     def test_nested_bool(self):
-        body = {"query": {"bool": {"must": [
-            {"bool": {"should": [{"term": {"a": 1}}, {"term": {"b": 2}}]}}
-        ]}}}
+        body = {
+            "query": {
+                "bool": {"must": [{"bool": {"should": [{"term": {"a": 1}}, {"term": {"b": 2}}]}}]}
+            }
+        }
         counts = count_clauses(body)
         assert counts["bool_clause_count"] == 2  # outer + inner
         assert counts["bool_must_count"] == 1
         assert counts["bool_should_count"] == 2
 
     def test_wildcard_regexp_prefix(self):
-        body = {"query": {"bool": {"should": [
-            {"wildcard": {"title": {"value": "*test*"}}},
-            {"regexp": {"desc": {"value": "te.*"}}},
-            {"prefix": {"name": {"value": "te"}}},
-        ]}}}
+        body = {
+            "query": {
+                "bool": {
+                    "should": [
+                        {"wildcard": {"title": {"value": "*test*"}}},
+                        {"regexp": {"desc": {"value": "te.*"}}},
+                        {"prefix": {"name": {"value": "te"}}},
+                    ]
+                }
+            }
+        }
         counts = count_clauses(body)
         assert counts["wildcard_clause_count"] == 3
 
@@ -80,18 +92,24 @@ class TestCountClauses:
         assert counts["knn_clause_count"] == 2
 
     def test_script_in_query(self):
-        body = {"query": {"script_score": {
-            "query": {"match_all": {}},
-            "script": {"source": "doc['price'].value"}
-        }}}
+        body = {
+            "query": {
+                "script_score": {
+                    "query": {"match_all": {}},
+                    "script": {"source": "doc['price'].value"},
+                }
+            }
+        }
         counts = count_clauses(body)
         assert counts["script_clause_count"] == 1
 
     def test_script_fields(self):
-        body = {"script_fields": {
-            "f1": {"script": {"source": "1"}},
-            "f2": {"script": {"source": "2"}},
-        }}
+        body = {
+            "script_fields": {
+                "f1": {"script": {"source": "1"}},
+                "f2": {"script": {"source": "2"}},
+            }
+        }
         counts = count_clauses(body)
         assert counts["script_clause_count"] == 2
 
@@ -107,15 +125,23 @@ class TestCountClauses:
 
     def test_terms_multiple_clauses_accumulate(self):
         """Two terms clauses in a bool — values summed across both."""
-        body = {"query": {"bool": {"must": [
-            {"terms": {"color": ["red", "blue", "green"]}},
-            {"terms": {"size": ["S", "M"]}},
-        ]}}}
+        body = {
+            "query": {
+                "bool": {
+                    "must": [
+                        {"terms": {"color": ["red", "blue", "green"]}},
+                        {"terms": {"size": ["S", "M"]}},
+                    ]
+                }
+            }
+        }
         counts = count_clauses(body)
         assert counts["terms_values_count"] == 5
 
     def test_geo_distance(self):
-        body = {"query": {"geo_distance": {"distance": "10km", "location": {"lat": 40, "lon": -74}}}}
+        body = {
+            "query": {"geo_distance": {"distance": "10km", "location": {"lat": 40, "lon": -74}}}
+        }
         counts = count_clauses(body)
         assert counts["geo_distance_count"] == 1
 
@@ -140,10 +166,12 @@ class TestCountClauses:
         assert counts["geo_bbox_count"] == 1
 
     def test_runtime_mappings(self):
-        body = {"runtime_mappings": {
-            "price_bucket": {"type": "keyword", "script": {}},
-            "discount": {"type": "double", "script": {}},
-        }}
+        body = {
+            "runtime_mappings": {
+                "price_bucket": {"type": "keyword", "script": {}},
+                "discount": {"type": "double", "script": {}},
+            }
+        }
         counts = count_clauses(body)
         assert counts["runtime_mapping_count"] == 2
 
@@ -159,35 +187,45 @@ class TestCountAggs:
         assert counts["agg_clause_count"] == 1
 
     def test_nested_aggs(self):
-        body = {"aggs": {
-            "by_cat": {
-                "terms": {"field": "category"},
-                "aggs": {
-                    "avg_price": {"avg": {"field": "price"}},
-                    "by_color": {"terms": {"field": "color"}},
+        body = {
+            "aggs": {
+                "by_cat": {
+                    "terms": {"field": "category"},
+                    "aggs": {
+                        "avg_price": {"avg": {"field": "price"}},
+                        "by_color": {"terms": {"field": "color"}},
+                    },
                 },
-            },
-        }}
+            }
+        }
         counts = count_clauses(body)
         assert counts["agg_clause_count"] == 3
 
     def test_three_level_aggs(self):
-        body = {"aggs": {
-            "level1": {"terms": {"field": "a"}, "aggs": {
-                "level2": {"terms": {"field": "b"}, "aggs": {
-                    "level3": {"avg": {"field": "c"}}
-                }}
-            }}
-        }}
+        body = {
+            "aggs": {
+                "level1": {
+                    "terms": {"field": "a"},
+                    "aggs": {
+                        "level2": {
+                            "terms": {"field": "b"},
+                            "aggs": {"level3": {"avg": {"field": "c"}}},
+                        }
+                    },
+                }
+            }
+        }
         counts = count_clauses(body)
         assert counts["agg_clause_count"] == 3
 
     def test_multiple_top_level_aggs(self):
-        body = {"aggs": {
-            "a1": {"terms": {"field": "x"}},
-            "a2": {"avg": {"field": "y"}},
-            "a3": {"max": {"field": "z"}},
-        }}
+        body = {
+            "aggs": {
+                "a1": {"terms": {"field": "x"}},
+                "a2": {"avg": {"field": "y"}},
+                "a3": {"max": {"field": "z"}},
+            }
+        }
         counts = count_clauses(body)
         assert counts["agg_clause_count"] == 3
 

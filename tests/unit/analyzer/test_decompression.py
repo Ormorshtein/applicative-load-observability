@@ -27,8 +27,7 @@ class TestDecompressBody:
 
     def test_gzip_bulk_ndjson(self):
         original = (
-            '{"index":{"_index":"a"}}\n{"foo":"bar"}\n'
-            '{"index":{"_index":"b"}}\n{"baz":"qux"}\n'
+            '{"index":{"_index":"a"}}\n{"foo":"bar"}\n{"index":{"_index":"b"}}\n{"baz":"qux"}\n'
         )
         encoded = _as_text(gzip.compress(original.encode("utf-8")))
         assert decompress_body(encoded) == original
@@ -63,7 +62,7 @@ class TestDecompressBody:
         assert decompress_body(mojibake) == original
 
     def test_mixed_ascii_and_hebrew(self):
-        original = 'hello שלום world'
+        original = "hello שלום world"
         mojibake = _as_text(original.encode("utf-8"))
         assert decompress_body(mojibake) == original
 

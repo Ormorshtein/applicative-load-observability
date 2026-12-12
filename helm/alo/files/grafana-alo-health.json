@@ -1,7 +1,7 @@
 {
   "uid": "alo-health",
   "title": "ALO \u2014 Stack Health",
-  "description": "Per-cluster operational health of the ALO pipeline: gateway, analyzer, and logstash.",
+  "description": "Per-cluster operational health of the ALO pipeline: gateway capture, Kafka delivery, analyzer processing, and ClickHouse dead letters.",
   "tags": [
     "alo",
     "health",
@@ -38,7 +38,7 @@
     },
     {
       "id": 2,
-      "title": "Worker Utilization",
+      "title": "Gateway Events",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -50,14 +50,14 @@
         "w": 4,
         "h": 4
       },
-      "description": "Average Logstash worker utilization across the cluster. Near 100% = saturated.",
+      "description": "Captured gateway events per second.",
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource_prometheus}"
           },
-          "expr": "avg(logstash_stats_pipeline_flow_worker_utilization_current{cluster=\"$cluster\"})",
+          "expr": "sum(rate(alo_gateway_events_total{cluster=\"$cluster\"}[$__rate_interval]))",
           "legendFormat": "",
           "refId": "A"
         }
@@ -77,31 +77,14 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "percent",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "value": null,
-                "color": "green"
-              },
-              {
-                "value": 70,
-                "color": "yellow"
-              },
-              {
-                "value": 90,
-                "color": "red"
-              }
-            ]
-          }
+          "unit": "ops"
         },
         "overrides": []
       }
     },
     {
       "id": 3,
-      "title": "Max JVM Heap",
+      "title": "Gateway Drops",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -113,14 +96,14 @@
         "w": 4,
         "h": 4
       },
-      "description": "Worst-case Logstash JVM heap in the cluster.",
+      "description": "Gateway events dropped before Kafka delivery.",
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource_prometheus}"
           },
-          "expr": "max(logstash_stats_jvm_mem_heap_used_percent{cluster=\"$cluster\"})",
+          "expr": "sum(rate(alo_gateway_events_dropped_total{cluster=\"$cluster\"}[$__rate_interval]))",
           "legendFormat": "",
           "refId": "A"
         }
@@ -140,7 +123,6 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "percent",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -149,11 +131,7 @@
                 "color": "green"
               },
               {
-                "value": 70,
-                "color": "yellow"
-              },
-              {
-                "value": 85,
+                "value": 0.01,
                 "color": "red"
               }
             ]
@@ -164,7 +142,7 @@
     },
     {
       "id": 4,
-      "title": "Backpressure",
+      "title": "Degraded Events",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -176,14 +154,14 @@
         "w": 4,
         "h": 4
       },
-      "description": "Worst-case queue backpressure (0 = healthy, >0 = input blocked).",
+      "description": "Events reduced to metadata-only due to capture limits or pressure.",
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource_prometheus}"
           },
-          "expr": "max(logstash_stats_flow_queue_backpressure_current{cluster=\"$cluster\"})",
+          "expr": "sum(rate(alo_gateway_events_degraded_total{cluster=\"$cluster\"}[$__rate_interval]))",
           "legendFormat": "",
           "refId": "A"
         }
@@ -211,12 +189,8 @@
                 "color": "green"
               },
               {
-                "value": 1,
+                "value": 0.01,
                 "color": "yellow"
-              },
-              {
-                "value": 10,
-                "color": "red"
               }
             ]
           }
@@ -226,7 +200,7 @@
     },
     {
       "id": 5,
-      "title": "Open FDs",
+      "title": "Strip Jobs",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -238,14 +212,14 @@
         "w": 4,
         "h": 4
       },
-      "description": "Worst-case file-descriptor usage. Approaching 100% = Logstash will crash.",
+      "description": "Gateway strip jobs currently executing.",
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource_prometheus}"
           },
-          "expr": "max(logstash_stats_process_open_file_descriptors{cluster=\"$cluster\"} / logstash_stats_process_max_file_descriptors{cluster=\"$cluster\"}) * 100",
+          "expr": "sum(alo_strip_jobs_inflight{cluster=\"$cluster\"})",
           "legendFormat": "",
           "refId": "A"
         }
@@ -265,7 +239,6 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "percent",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -274,11 +247,11 @@
                 "color": "green"
               },
               {
-                "value": 70,
+                "value": 200,
                 "color": "yellow"
               },
               {
-                "value": 90,
+                "value": 256,
                 "color": "red"
               }
             ]
@@ -289,7 +262,7 @@
     },
     {
       "id": 6,
-      "title": "Analyzer Load",
+      "title": "Analyzer Events",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -301,14 +274,14 @@
         "w": 4,
         "h": 4
       },
-      "description": "Total in-flight analyzer requests across the cluster.",
+      "description": "Kafka events consumed by the analyzer per second.",
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource_prometheus}"
           },
-          "expr": "sum(http_requests_inprogress{cluster=\"$cluster\"})",
+          "expr": "sum(rate(alo_analyzer_events_consumed_total{cluster=\"$cluster\"}[$__rate_interval]))",
           "legendFormat": "",
           "refId": "A"
         }
@@ -328,30 +301,14 @@
       },
       "fieldConfig": {
         "defaults": {
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "value": null,
-                "color": "green"
-              },
-              {
-                "value": 50,
-                "color": "yellow"
-              },
-              {
-                "value": 150,
-                "color": "red"
-              }
-            ]
-          }
+          "unit": "ops"
         },
         "overrides": []
       }
     },
     {
       "id": 7,
-      "title": "Gateways Up",
+      "title": "Strip Reserved Bytes",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -363,14 +320,14 @@
         "w": 4,
         "h": 4
       },
-      "description": "Healthy gateway instances in the cluster.",
+      "description": "Maximum request-body bytes currently reserved across strip workers.",
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource_prometheus}"
           },
-          "expr": "count(nginx_up{cluster=\"$cluster\"} == 1)",
+          "expr": "max(alo_strip_inflight_bytes{cluster=\"$cluster\"})",
           "legendFormat": "",
           "refId": "A"
         }
@@ -390,26 +347,14 @@
       },
       "fieldConfig": {
         "defaults": {
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "value": null,
-                "color": "red"
-              },
-              {
-                "value": 1,
-                "color": "green"
-              }
-            ]
-          }
+          "unit": "bytes"
         },
         "overrides": []
       }
     },
     {
       "type": "row",
-      "title": "Logstash Pipeline Throughput",
+      "title": "Kafka Pipeline",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -420,7 +365,7 @@
     },
     {
       "id": 8,
-      "title": "Pipeline Flow Rates",
+      "title": "Gateway Delivery",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -432,15 +377,15 @@
         "w": 12,
         "h": 8
       },
-      "description": "Events/sec at each pipeline stage, summed across the cluster. If input >> output the pipeline is bottlenecked.",
+      "description": "Gateway event capture and delivery health.",
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource_prometheus}"
           },
-          "expr": "sum by (cluster) (logstash_stats_pipeline_flow_input_current{cluster=\"$cluster\"})",
-          "legendFormat": "Input",
+          "expr": "sum(rate(alo_gateway_events_total{cluster=\"$cluster\"}[$__rate_interval]))",
+          "legendFormat": "captured",
           "refId": "A"
         },
         {
@@ -448,8 +393,8 @@
             "type": "prometheus",
             "uid": "${datasource_prometheus}"
           },
-          "expr": "sum by (cluster) (logstash_stats_pipeline_flow_filter_current{cluster=\"$cluster\"})",
-          "legendFormat": "Filter",
+          "expr": "sum(rate(alo_gateway_events_dropped_total{cluster=\"$cluster\"}[$__rate_interval]))",
+          "legendFormat": "dropped",
           "refId": "B"
         },
         {
@@ -457,8 +402,8 @@
             "type": "prometheus",
             "uid": "${datasource_prometheus}"
           },
-          "expr": "sum by (cluster) (logstash_stats_pipeline_flow_output_current{cluster=\"$cluster\"})",
-          "legendFormat": "Output",
+          "expr": "sum(rate(alo_gateway_events_degraded_total{cluster=\"$cluster\"}[$__rate_interval]))",
+          "legendFormat": "degraded",
           "refId": "C"
         }
       ],
@@ -486,7 +431,7 @@
     },
     {
       "id": 9,
-      "title": "Queue Depth",
+      "title": "Analyzer Kafka Processing",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -498,16 +443,82 @@
         "w": 12,
         "h": 8
       },
-      "description": "Events waiting in Logstash queues across the cluster. Growing = input faster than processing capacity.",
+      "description": "Input events consumed and output records produced per second. Fan-out means output can exceed input.",
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource_prometheus}"
           },
-          "expr": "sum by (cluster) (logstash_stats_pipeline_queue_events_count{cluster=\"$cluster\"})",
-          "legendFormat": "Queue depth",
+          "expr": "sum(rate(alo_analyzer_events_consumed_total{cluster=\"$cluster\"}[$__rate_interval]))",
+          "legendFormat": "consumed",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource_prometheus}"
+          },
+          "expr": "sum by (kind) (rate(alo_analyzer_events_processed_total{cluster=\"$cluster\"}[$__rate_interval]))",
+          "legendFormat": "{{kind}} results/s",
+          "refId": "B"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "spanNulls": false
+          },
+          "unit": "ops"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 10,
+      "title": "Strip Capacity",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource_prometheus}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 12,
+        "h": 8
+      },
+      "description": "Strip worker jobs and their reserved request bytes.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource_prometheus}"
+          },
+          "expr": "sum(alo_strip_jobs_inflight{cluster=\"$cluster\"})",
+          "legendFormat": "jobs",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource_prometheus}"
+          },
+          "expr": "sum(alo_strip_inflight_bytes{cluster=\"$cluster\"})",
+          "legendFormat": "reserved bytes",
+          "refId": "B"
         }
       ],
       "options": {
@@ -532,74 +543,8 @@
       }
     },
     {
-      "id": 10,
-      "title": "Plugin Time per Event",
-      "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource_prometheus}"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 15,
-        "w": 12,
-        "h": 8
-      },
-      "description": "Avg seconds per event by plugin \u2014 shows whether the analyzer HTTP filter or the ES output is the bottleneck.",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "sum(rate(logstash_stats_pipeline_plugin_events_duration{cluster=\"$cluster\", plugin=\"http\"}[$__rate_interval])) / sum(rate(logstash_stats_pipeline_plugin_events_out{cluster=\"$cluster\", plugin=\"http\"}[$__rate_interval]))",
-          "legendFormat": "HTTP filter (analyzer)",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "sum(rate(logstash_stats_pipeline_plugin_events_duration{cluster=\"$cluster\", plugin=\"elasticsearch\"}[$__rate_interval])) / sum(rate(logstash_stats_pipeline_plugin_events_out{cluster=\"$cluster\", plugin=\"elasticsearch\"}[$__rate_interval]))",
-          "legendFormat": "ES output",
-          "refId": "B"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "sum(rate(logstash_stats_pipeline_plugin_events_duration{cluster=\"$cluster\", plugin=\"ruby\"}[$__rate_interval])) / sum(rate(logstash_stats_pipeline_plugin_events_out{cluster=\"$cluster\", plugin=\"ruby\"}[$__rate_interval]))",
-          "legendFormat": "Ruby filters",
-          "refId": "C"
-        }
-      ],
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "spanNulls": false
-          },
-          "unit": "s"
-        },
-        "overrides": []
-      }
-    },
-    {
       "id": 11,
-      "title": "Output Errors",
+      "title": "Incomplete Capture",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -611,25 +556,16 @@
         "w": 12,
         "h": 8
       },
-      "description": "Elasticsearch bulk errors and non-retryable document failures. Sustained growth means data loss.",
+      "description": "Events with incomplete response metadata, broken down by reason.",
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource_prometheus}"
           },
-          "expr": "sum(rate(logstash_stats_pipeline_plugin_bulk_requests_errors{cluster=\"$cluster\"}[$__rate_interval]))",
-          "legendFormat": "bulk errors/s",
+          "expr": "sum by (reason) (rate(alo_gateway_strip_partial_total{cluster=\"$cluster\"}[$__rate_interval]))",
+          "legendFormat": "{{reason}}",
           "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "sum(rate(logstash_stats_pipeline_plugin_documents_non_retryable_failures{cluster=\"$cluster\"}[$__rate_interval]))",
-          "legendFormat": "non-retryable/s",
-          "refId": "B"
         }
       ],
       "options": {
@@ -682,7 +618,7 @@
     },
     {
       "id": 12,
-      "title": "Gateways UP",
+      "title": "Capture and Delivery",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -691,18 +627,18 @@
       "gridPos": {
         "x": 0,
         "y": 24,
-        "w": 6,
+        "w": 12,
         "h": 8
       },
-      "description": "Healthy vs total gateway instances over time.",
+      "description": "Captured events and Kafka delivery drops.",
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource_prometheus}"
           },
-          "expr": "count(nginx_up{cluster=\"$cluster\"} == 1)",
-          "legendFormat": "up",
+          "expr": "sum(rate(alo_gateway_events_total{cluster=\"$cluster\"}[$__rate_interval]))",
+          "legendFormat": "captured/s",
           "refId": "A"
         },
         {
@@ -710,200 +646,9 @@
             "type": "prometheus",
             "uid": "${datasource_prometheus}"
           },
-          "expr": "count(nginx_up{cluster=\"$cluster\"})",
-          "legendFormat": "total",
-          "refId": "B"
-        }
-      ],
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 20,
-            "spanNulls": false
-          },
-          "unit": "short",
-          "decimals": 0
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "total"
-            },
-            "properties": [
-              {
-                "id": "custom.lineStyle",
-                "value": {
-                  "fill": "dash",
-                  "dash": [
-                    10,
-                    10
-                  ]
-                }
-              },
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "white",
-                  "mode": "fixed"
-                }
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "id": 13,
-      "title": "Request Rate",
-      "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource_prometheus}"
-      },
-      "gridPos": {
-        "x": 6,
-        "y": 24,
-        "w": 6,
-        "h": 8
-      },
-      "description": "Total gateway request rate across the cluster.",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "sum(rate(nginx_http_requests_total{cluster=\"$cluster\"}[$__rate_interval]))",
-          "legendFormat": "total req/s",
-          "refId": "A"
-        }
-      ],
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "spanNulls": false
-          },
-          "unit": "reqps"
-        },
-        "overrides": []
-      }
-    },
-    {
-      "id": 14,
-      "title": "Connection States",
-      "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource_prometheus}"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 24,
-        "w": 6,
-        "h": 8
-      },
-      "description": "Connection states summed across the cluster. High 'reading' = slow clients; high 'writing' = slow upstream.",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "sum by (cluster) (nginx_connections_reading{cluster=\"$cluster\"})",
-          "legendFormat": "reading",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "sum by (cluster) (nginx_connections_writing{cluster=\"$cluster\"})",
-          "legendFormat": "writing",
-          "refId": "B"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "sum by (cluster) (nginx_connections_waiting{cluster=\"$cluster\"})",
-          "legendFormat": "waiting",
-          "refId": "C"
-        }
-      ],
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 30,
-            "spanNulls": false,
-            "stacking": {
-              "mode": "normal"
-            }
-          }
-        },
-        "overrides": []
-      }
-    },
-    {
-      "id": 15,
-      "title": "Dropped Connections",
-      "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource_prometheus}"
-      },
-      "gridPos": {
-        "x": 18,
-        "y": 24,
-        "w": 6,
-        "h": 8
-      },
-      "description": "Accepted minus handled across the cluster. Should be zero; non-zero means a worker_connections limit was hit.",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "sum(rate(nginx_connections_accepted{cluster=\"$cluster\"}[$__rate_interval])) - sum(rate(nginx_connections_handled{cluster=\"$cluster\"}[$__rate_interval]))",
+          "expr": "sum(rate(alo_gateway_events_dropped_total{cluster=\"$cluster\"}[$__rate_interval]))",
           "legendFormat": "dropped/s",
-          "refId": "A"
+          "refId": "B"
         }
       ],
       "options": {
@@ -926,6 +671,7 @@
               "mode": "line"
             }
           },
+          "unit": "ops",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -934,7 +680,7 @@
                 "color": "green"
               },
               {
-                "value": 1,
+                "value": 0.01,
                 "color": "red"
               }
             ]
@@ -944,7 +690,136 @@
       }
     },
     {
-      "id": 16,
+      "id": 13,
+      "title": "Capture Degradation",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource_prometheus}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 6,
+        "h": 8
+      },
+      "description": "Events degraded to metadata-only or partially captured, by reason.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource_prometheus}"
+          },
+          "expr": "sum by (reason) (rate(alo_gateway_events_degraded_total{cluster=\"$cluster\"}[$__rate_interval]))",
+          "legendFormat": "{{reason}}",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource_prometheus}"
+          },
+          "expr": "sum by (reason) (rate(alo_gateway_strip_partial_total{cluster=\"$cluster\"}[$__rate_interval]))",
+          "legendFormat": "partial {{reason}}",
+          "refId": "B"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "spanNulls": false,
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "unit": "ops",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "green"
+              },
+              {
+                "value": 0.01,
+                "color": "yellow"
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 14,
+      "title": "Strip Capacity",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource_prometheus}"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 24,
+        "w": 6,
+        "h": 8
+      },
+      "description": "In-flight strip jobs and reserved bytes across the gateway fleet.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource_prometheus}"
+          },
+          "expr": "sum(alo_strip_jobs_inflight{cluster=\"$cluster\"})",
+          "legendFormat": "jobs",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource_prometheus}"
+          },
+          "expr": "sum(alo_strip_inflight_bytes{cluster=\"$cluster\"})",
+          "legendFormat": "bytes",
+          "refId": "B"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 15,
       "title": "Events Dropped by Reason",
       "type": "timeseries",
       "datasource": {
@@ -954,10 +829,10 @@
       "gridPos": {
         "x": 0,
         "y": 32,
-        "w": 12,
+        "w": 24,
         "h": 8
       },
-      "description": "Events the gateway dropped (pipeline notification failure), broken down by reason.",
+      "description": "Gateway events dropped before successful Kafka delivery, broken down by reason.",
       "targets": [
         {
           "datasource": {
@@ -997,7 +872,7 @@
                 "color": "green"
               },
               {
-                "value": 1,
+                "value": 0.01,
                 "color": "red"
               }
             ]
@@ -1007,64 +882,8 @@
       }
     },
     {
-      "id": 17,
-      "title": "Event Delivery Rate",
-      "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource_prometheus}"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 32,
-        "w": 12,
-        "h": 8
-      },
-      "description": "Total events processed vs dropped per second. Healthy = dropped is zero.",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "sum(rate(alo_gateway_events_total{cluster=\"$cluster\"}[$__rate_interval]))",
-          "legendFormat": "total events/s",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "sum(rate(alo_gateway_events_dropped_total{cluster=\"$cluster\"}[$__rate_interval]))",
-          "legendFormat": "dropped/s",
-          "refId": "B"
-        }
-      ],
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "spanNulls": false
-          }
-        },
-        "overrides": []
-      }
-    },
-    {
       "type": "row",
-      "title": "Analyzer (FastAPI)",
+      "title": "Analyzer",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -1074,8 +893,8 @@
       }
     },
     {
-      "id": 18,
-      "title": "Request Rate",
+      "id": 16,
+      "title": "Kafka Events Consumed",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1087,15 +906,15 @@
         "w": 8,
         "h": 8
       },
-      "description": "Analyzer /analyze request rate across the cluster.",
+      "description": "Input events consumed from Kafka by the analyzer.",
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource_prometheus}"
           },
-          "expr": "sum(rate(http_requests_total{cluster=\"$cluster\", handler=\"/analyze\"}[$__rate_interval]))",
-          "legendFormat": "analyze req/s",
+          "expr": "sum(rate(alo_analyzer_events_consumed_total{cluster=\"$cluster\"}[$__rate_interval]))",
+          "legendFormat": "events/s",
           "refId": "A"
         }
       ],
@@ -1116,14 +935,14 @@
             "fillOpacity": 10,
             "spanNulls": false
           },
-          "unit": "reqps"
+          "unit": "ops"
         },
         "overrides": []
       }
     },
     {
-      "id": 19,
-      "title": "Error Rate",
+      "id": 17,
+      "title": "Result Record Rate",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -1135,25 +954,64 @@
         "w": 8,
         "h": 8
       },
-      "description": "Fraction of non-2xx /analyze responses. The analyzer should always return 200 \u2014 any errors signal a real issue.",
+      "description": "Analyzer result records per second, split by normal records and dead letters.",
       "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource_prometheus}"
           },
-          "expr": "sum(rate(http_requests_total{cluster=\"$cluster\", handler=\"/analyze\", status=~\"4xx\"}[$__rate_interval])) / sum(rate(http_requests_total{cluster=\"$cluster\", handler=\"/analyze\"}[$__rate_interval]))",
-          "legendFormat": "4xx %",
+          "expr": "sum by (kind) (rate(alo_analyzer_events_processed_total{cluster=\"$cluster\"}[$__rate_interval]))",
+          "legendFormat": "{{kind}}",
           "refId": "A"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
         },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "spanNulls": false
+          },
+          "unit": "ops"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 18,
+      "title": "Dead Letter Rate",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource_prometheus}"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 41,
+        "w": 8,
+        "h": 8
+      },
+      "description": "Malformed or unscorable events routed to the analyzer dead-letter stream.",
+      "targets": [
         {
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource_prometheus}"
           },
-          "expr": "sum(rate(http_requests_total{cluster=\"$cluster\", handler=\"/analyze\", status=~\"5xx\"}[$__rate_interval])) / sum(rate(http_requests_total{cluster=\"$cluster\", handler=\"/analyze\"}[$__rate_interval]))",
-          "legendFormat": "5xx %",
-          "refId": "B"
+          "expr": "sum(rate(alo_analyzer_events_processed_total{cluster=\"$cluster\", kind=\"dead_letter\"}[$__rate_interval]))",
+          "legendFormat": "dead letters/s",
+          "refId": "A"
         }
       ],
       "options": {
@@ -1176,7 +1034,7 @@
               "mode": "line"
             }
           },
-          "unit": "percentunit",
+          "unit": "ops",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -1195,73 +1053,7 @@
       }
     },
     {
-      "id": 20,
-      "title": "Latency (P50 / P95 / P99)",
-      "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource_prometheus}"
-      },
-      "gridPos": {
-        "x": 16,
-        "y": 41,
-        "w": 8,
-        "h": 8
-      },
-      "description": "Request-duration percentiles aggregated across the cluster.",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(http_request_duration_highr_seconds_bucket{cluster=\"$cluster\"}[$__rate_interval])))",
-          "legendFormat": "p50",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_highr_seconds_bucket{cluster=\"$cluster\"}[$__rate_interval])))",
-          "legendFormat": "p95",
-          "refId": "B"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_request_duration_highr_seconds_bucket{cluster=\"$cluster\"}[$__rate_interval])))",
-          "legendFormat": "p99",
-          "refId": "C"
-        }
-      ],
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 0,
-            "spanNulls": false
-          },
-          "unit": "s"
-        },
-        "overrides": []
-      }
-    },
-    {
-      "id": 21,
+      "id": 19,
       "title": "CPU Usage",
       "type": "timeseries",
       "datasource": {
@@ -1281,7 +1073,7 @@
             "type": "prometheus",
             "uid": "${datasource_prometheus}"
           },
-          "expr": "avg(rate(process_cpu_seconds_total{cluster=\"$cluster\", job=\"analyzer\"}[$__rate_interval])) * 100",
+          "expr": "avg(rate(process_cpu_seconds_total{cluster=\"$cluster\"}[$__rate_interval])) * 100",
           "legendFormat": "avg cpu %",
           "refId": "A"
         }
@@ -1309,7 +1101,7 @@
       }
     },
     {
-      "id": 22,
+      "id": 20,
       "title": "Memory Usage",
       "type": "timeseries",
       "datasource": {
@@ -1329,7 +1121,7 @@
             "type": "prometheus",
             "uid": "${datasource_prometheus}"
           },
-          "expr": "sum(process_resident_memory_bytes{cluster=\"$cluster\", job=\"analyzer\"})",
+          "expr": "sum(process_resident_memory_bytes{cluster=\"$cluster\"})",
           "legendFormat": "resident",
           "refId": "A"
         }
@@ -1358,7 +1150,7 @@
     },
     {
       "type": "row",
-      "title": "Logstash Resources",
+      "title": "Dead Letter Queue",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -1368,320 +1160,7 @@
       }
     },
     {
-      "id": 23,
-      "title": "Pipelines UP",
-      "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource_prometheus}"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 58,
-        "w": 12,
-        "h": 8
-      },
-      "description": "Healthy vs total Logstash pipelines over time.",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "count(logstash_stats_pipeline_up{cluster=\"$cluster\"} == 1)",
-          "legendFormat": "up",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "count(logstash_stats_pipeline_up{cluster=\"$cluster\"})",
-          "legendFormat": "total",
-          "refId": "B"
-        }
-      ],
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 20,
-            "spanNulls": false
-          },
-          "unit": "short",
-          "decimals": 0
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "total"
-            },
-            "properties": [
-              {
-                "id": "custom.lineStyle",
-                "value": {
-                  "fill": "dash",
-                  "dash": [
-                    10,
-                    10
-                  ]
-                }
-              },
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "white",
-                  "mode": "fixed"
-                }
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "id": 24,
-      "title": "CPU Usage",
-      "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource_prometheus}"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 58,
-        "w": 12,
-        "h": 8
-      },
-      "description": "Average Logstash process CPU across the cluster.",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "avg(logstash_stats_process_cpu_percent{cluster=\"$cluster\"})",
-          "legendFormat": "avg cpu %",
-          "refId": "A"
-        }
-      ],
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "spanNulls": false
-          },
-          "unit": "percent"
-        },
-        "overrides": []
-      }
-    },
-    {
-      "id": 25,
-      "title": "JVM Heap",
-      "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource_prometheus}"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 66,
-        "w": 12,
-        "h": 8
-      },
-      "description": "Logstash JVM heap used vs max, summed across the cluster.",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "sum(logstash_stats_jvm_mem_heap_used_bytes{cluster=\"$cluster\"})",
-          "legendFormat": "used",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "sum(logstash_stats_jvm_mem_heap_max_bytes{cluster=\"$cluster\"})",
-          "legendFormat": "max",
-          "refId": "B"
-        }
-      ],
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "spanNulls": false
-          },
-          "unit": "bytes"
-        },
-        "overrides": []
-      }
-    },
-    {
-      "id": 26,
-      "title": "GC Pressure",
-      "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource_prometheus}"
-      },
-      "gridPos": {
-        "x": 12,
-        "y": 66,
-        "w": 12,
-        "h": 8
-      },
-      "description": "GC time rate. Sustained old-gen GC is the #1 cause of Logstash freezes.",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "sum(rate(logstash_stats_jvm_gc_collection_time_millis_total{cluster=\"$cluster\", type=\"old\"}[$__rate_interval]))",
-          "legendFormat": "old gc ms/s",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "sum(rate(logstash_stats_jvm_gc_collection_time_millis_total{cluster=\"$cluster\", type=\"young\"}[$__rate_interval]))",
-          "legendFormat": "young gc ms/s",
-          "refId": "B"
-        }
-      ],
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "spanNulls": false
-          },
-          "unit": "ms"
-        },
-        "overrides": []
-      }
-    },
-    {
-      "id": 27,
-      "title": "JVM Threads",
-      "type": "timeseries",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource_prometheus}"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 74,
-        "w": 24,
-        "h": 8
-      },
-      "description": "Logstash JVM thread count summed across the cluster.",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "sum(logstash_stats_jvm_threads_count{cluster=\"$cluster\"})",
-          "legendFormat": "current",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "expr": "sum(logstash_stats_jvm_threads_peak_count{cluster=\"$cluster\"})",
-          "legendFormat": "peak",
-          "refId": "B"
-        }
-      ],
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi"
-        }
-      },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "spanNulls": false
-          }
-        },
-        "overrides": []
-      }
-    },
-    {
-      "type": "row",
-      "title": "Dead Letter Queue",
-      "collapsed": false,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 82
-      }
-    },
-    {
-      "id": 28,
+      "id": 21,
       "title": "DLQ Document Count",
       "type": "timeseries",
       "datasource": {
@@ -1690,7 +1169,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 83,
+        "y": 58,
         "w": 24,
         "h": 8
       },
@@ -1748,7 +1227,7 @@
       }
     },
     {
-      "id": 29,
+      "id": 22,
       "title": "DLQ Documents (Recent)",
       "type": "table",
       "datasource": {
@@ -1757,7 +1236,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 91,
+        "y": 66,
         "w": 24,
         "h": 10
       },
@@ -1853,11 +1332,11 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 101
+        "y": 76
       },
       "panels": [
         {
-          "id": 30,
+          "id": 23,
           "title": "ES CPU",
           "type": "timeseries",
           "datasource": {
@@ -1866,7 +1345,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 102,
+            "y": 77,
             "w": 12,
             "h": 8
           },
@@ -1905,7 +1384,7 @@
           }
         },
         {
-          "id": 31,
+          "id": 24,
           "title": "ES JVM Heap",
           "type": "timeseries",
           "datasource": {
@@ -1914,7 +1393,7 @@
           },
           "gridPos": {
             "x": 12,
-            "y": 102,
+            "y": 77,
             "w": 12,
             "h": 8
           },
@@ -1962,7 +1441,7 @@
           }
         },
         {
-          "id": 32,
+          "id": 25,
           "title": "ES GC Rate",
           "type": "timeseries",
           "datasource": {
@@ -1971,7 +1450,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 110,
+            "y": 85,
             "w": 12,
             "h": 8
           },
@@ -2009,7 +1488,7 @@
           }
         },
         {
-          "id": 33,
+          "id": 26,
           "title": "ES Thread Pool Queues",
           "type": "timeseries",
           "datasource": {
@@ -2018,7 +1497,7 @@
           },
           "gridPos": {
             "x": 12,
-            "y": 110,
+            "y": 85,
             "w": 12,
             "h": 8
           },
@@ -2056,7 +1535,7 @@
           }
         },
         {
-          "id": 34,
+          "id": 27,
           "title": "ES Rejected Operations",
           "type": "timeseries",
           "datasource": {
@@ -2065,7 +1544,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 118,
+            "y": 93,
             "w": 24,
             "h": 8
           },
@@ -2128,12 +1607,12 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 102
+        "y": 77
       },
       "panels": [
         {
-          "id": 35,
-          "title": "Logstash Worker Utilization (per instance)",
+          "id": 28,
+          "title": "Analyzer Event Rate (per instance)",
           "type": "timeseries",
           "datasource": {
             "type": "prometheus",
@@ -2141,114 +1620,18 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 103,
+            "y": 78,
             "w": 12,
             "h": 8
           },
-          "description": "Top 10 Logstash instances by worker utilization.",
+          "description": "Top 10 analyzer instances by Kafka event consumption rate.",
           "targets": [
             {
               "datasource": {
                 "type": "prometheus",
                 "uid": "${datasource_prometheus}"
               },
-              "expr": "topk(10, logstash_stats_pipeline_flow_worker_utilization_current{cluster=\"$cluster\", instance=~\"$logstash_instance\"})",
-              "legendFormat": "{{instance}}",
-              "refId": "A"
-            }
-          ],
-          "options": {
-            "legend": {
-              "displayMode": "list",
-              "placement": "bottom"
-            },
-            "tooltip": {
-              "mode": "multi"
-            }
-          },
-          "fieldConfig": {
-            "defaults": {
-              "custom": {
-                "drawStyle": "line",
-                "lineWidth": 2,
-                "fillOpacity": 10,
-                "spanNulls": false
-              },
-              "unit": "percent"
-            },
-            "overrides": []
-          }
-        },
-        {
-          "id": 36,
-          "title": "Logstash JVM Heap (per instance)",
-          "type": "timeseries",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "gridPos": {
-            "x": 12,
-            "y": 103,
-            "w": 12,
-            "h": 8
-          },
-          "description": "Top 10 Logstash instances by JVM heap usage.",
-          "targets": [
-            {
-              "datasource": {
-                "type": "prometheus",
-                "uid": "${datasource_prometheus}"
-              },
-              "expr": "topk(10, logstash_stats_jvm_mem_heap_used_percent{cluster=\"$cluster\", instance=~\"$logstash_instance\"})",
-              "legendFormat": "{{instance}}",
-              "refId": "A"
-            }
-          ],
-          "options": {
-            "legend": {
-              "displayMode": "list",
-              "placement": "bottom"
-            },
-            "tooltip": {
-              "mode": "multi"
-            }
-          },
-          "fieldConfig": {
-            "defaults": {
-              "custom": {
-                "drawStyle": "line",
-                "lineWidth": 2,
-                "fillOpacity": 10,
-                "spanNulls": false
-              },
-              "unit": "percent"
-            },
-            "overrides": []
-          }
-        },
-        {
-          "id": 37,
-          "title": "Analyzer In-Progress (per instance)",
-          "type": "timeseries",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource_prometheus}"
-          },
-          "gridPos": {
-            "x": 0,
-            "y": 111,
-            "w": 12,
-            "h": 8
-          },
-          "description": "Top 10 analyzer instances by in-flight requests.",
-          "targets": [
-            {
-              "datasource": {
-                "type": "prometheus",
-                "uid": "${datasource_prometheus}"
-              },
-              "expr": "topk(10, http_requests_inprogress{cluster=\"$cluster\", instance=~\"$analyzer_instance\"})",
+              "expr": "topk(10, rate(alo_analyzer_events_consumed_total{cluster=\"$cluster\", instance=~\"$analyzer_instance\"}[$__rate_interval]))",
               "legendFormat": "{{instance}}",
               "refId": "A"
             }
@@ -2275,7 +1658,7 @@
           }
         },
         {
-          "id": 38,
+          "id": 29,
           "title": "Gateway Request Rate (per instance)",
           "type": "timeseries",
           "datasource": {
@@ -2284,7 +1667,7 @@
           },
           "gridPos": {
             "x": 12,
-            "y": 111,
+            "y": 78,
             "w": 12,
             "h": 8
           },
@@ -2295,7 +1678,7 @@
                 "type": "prometheus",
                 "uid": "${datasource_prometheus}"
               },
-              "expr": "topk(10, sum by (instance) (rate(nginx_http_requests_total{cluster=\"$cluster\", instance=~\"$gateway_instance\"}[$__rate_interval])))",
+              "expr": "topk(10, sum by (instance) (rate(alo_gateway_events_total{cluster=\"$cluster\", instance=~\"$gateway_instance\"}[$__rate_interval])))",
               "legendFormat": "{{instance}}",
               "refId": "A"
             }
@@ -2372,8 +1755,8 @@
           "type": "prometheus",
           "uid": "${datasource_prometheus}"
         },
-        "query": "label_values(nginx_up{cluster=\"$cluster\"}, instance)",
-        "definition": "label_values(nginx_up{cluster=\"$cluster\"}, instance)",
+        "query": "label_values(alo_gateway_events_total{cluster=\"$cluster\"}, instance)",
+        "definition": "label_values(alo_gateway_events_total{cluster=\"$cluster\"}, instance)",
         "includeAll": true,
         "allValue": ".*",
         "multi": true,
@@ -2388,24 +1771,8 @@
           "type": "prometheus",
           "uid": "${datasource_prometheus}"
         },
-        "query": "label_values(http_requests_total{cluster=\"$cluster\",job=\"analyzer\"}, instance)",
-        "definition": "label_values(http_requests_total{cluster=\"$cluster\",job=\"analyzer\"}, instance)",
-        "includeAll": true,
-        "allValue": ".*",
-        "multi": true,
-        "sort": 1,
-        "refresh": 2
-      },
-      {
-        "type": "query",
-        "name": "logstash_instance",
-        "label": "Logstash",
-        "datasource": {
-          "type": "prometheus",
-          "uid": "${datasource_prometheus}"
-        },
-        "query": "label_values(logstash_info_up{cluster=\"$cluster\"}, instance)",
-        "definition": "label_values(logstash_info_up{cluster=\"$cluster\"}, instance)",
+        "query": "label_values(alo_analyzer_events_consumed_total{cluster=\"$cluster\"}, instance)",
+        "definition": "label_values(alo_analyzer_events_consumed_total{cluster=\"$cluster\"}, instance)",
         "includeAll": true,
         "allValue": ".*",
         "multi": true,
